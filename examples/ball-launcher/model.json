@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "title": "Dog ball launcher",
+  "summary": "Holds five tennis balls. Fires on a button press once the path is clear.",
+  "budget": 150,
+  "simulate": {"label":"Simulate shot","from":[200,305,0],"velocity":[880,620,0],"gravity":1900,"radius":33,"color":"#d6ee3f"},
+  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},{"name":"Tennis balls, pack of 5","use":"Balls","price":7,"qty":1}],
+  "parts": [
+    {"id":"base","name":"Base plate","source":"printed","shapes":[
+      {"shape":"box","size":[420,24,280],"at":[0,18,0],"color":"#474d58"},
+      {"shape":"cylinder","radius":16,"height":7,"at":[-180,3.5,110],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":7,"at":[180,3.5,110],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":7,"at":[-180,3.5,-110],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":7,"at":[180,3.5,-110],"color":"#26282e"}
+    ]},
+    {"id":"frame","name":"Frame","source":"printed","shapes":[
+      {"shape":"box","size":[20,220,130],"at":[-180,140,0],"color":"#a9b0bb"},
+      {"shape":"box","size":[70,20,130],"at":[-150,250,0],"color":"#a9b0bb"},
+      {"shape":"box","size":[20,150,90],"at":[120,105,0],"color":"#a9b0bb"},
+      {"shape":"box","size":[70,52,50],"at":[6,56,66],"color":"#a9b0bb"},
+      {"shape":"box","size":[70,52,50],"at":[6,56,-66],"color":"#a9b0bb"}
+    ]},
+    {"id":"hopper","name":"Ball hopper","source":"printed","shapes":[
+      {"shape":"cylinder","radiusBottom":43,"radiusTop":105,"height":90,"open":true,"at":[-130,305,0],"color":"#f7f7f4"},
+      {"shape":"cylinder","radius":105,"height":12,"open":true,"at":[-130,354,0],"color":"#f7f7f4"}
+    ]},
+    {"id":"balls","name":"Tennis balls ×5","source":"supply","shapes":[
+      {"shape":"sphere","radius":33,"at":[-165,340,25],"color":"#d6ee3f"},
+      {"shape":"sphere","radius":33,"at":[-100,340,30],"color":"#d6ee3f"},
+      {"shape":"sphere","radius":33,"at":[-125,340,-40],"color":"#d6ee3f"},
+      {"shape":"sphere","radius":33,"at":[-130,384,5],"color":"#d6ee3f"},
+      {"shape":"sphere","radius":33,"at":[-130,295,0],"color":"#d6ee3f"}
+    ]},
+    {"id":"chute","name":"Feed chute","source":"printed","shapes":[
+      {"shape":"cylinder","radius":40,"height":110,"axis":"x","open":true,"at":[-96,208,0],"rotate":[0,0,-45],"color":"#f7f7f4"}
+    ]},
+    {"id":"barrel","name":"Barrel","source":"printed","shapes":[
+      {"shape":"cylinder","radius":43,"height":170,"axis":"x","open":true,"at":[76.49,214.56,0],"rotate":[0,0,35],"color":"#66707f"},
+      {"shape":"cylinder","radius":49,"height":16,"axis":"x","open":true,"at":[146.94,263.89,0],"rotate":[0,0,35],"color":"#f7f7f4"}
+    ]},
+    {"id":"wheels","name":"Flywheels","source":"printed","shapes":[
+      {"shape":"cylinder","radius":36,"height":26,"at":[-30,140,67],"rotate":[0,0,35],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":29,"at":[-30,140,67],"rotate":[0,0,35],"color":"#c8772f"},
+      {"shape":"cylinder","radius":36,"height":26,"at":[-30,140,-67],"rotate":[0,0,35],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":29,"at":[-30,140,-67],"rotate":[0,0,35],"color":"#c8772f"}
+    ]},
+    {"id":"motors","name":"550 motors ×2","source":"bought","catalog":"motor","qty":2,"use":"Flywheels","shapes":[
+      {"shape":"cylinder","radius":19,"height":56,"at":[-1.32,99.04,67],"rotate":[0,0,35],"color":"#c6cad1"},
+      {"shape":"cylinder","radius":19.8,"height":14,"at":[-1.32,99.04,67],"rotate":[0,0,35],"color":"#26282e"},
+      {"shape":"cylinder","radius":19,"height":56,"at":[-1.32,99.04,-67],"rotate":[0,0,35],"color":"#c6cad1"},
+      {"shape":"cylinder","radius":19.8,"height":14,"at":[-1.32,99.04,-67],"rotate":[0,0,35],"color":"#26282e"}
+    ]},
+    {"id":"servo","name":"Gate servo","source":"bought","catalog":"servo","at":[-130,261,50],"use":"Ball gate"},
+    {"id":"esp32","name":"ESP32 DevKit","source":"bought","catalog":"esp32","at":[165,31,110],"use":"Brain"},
+    {"id":"driver","name":"Motor driver","source":"bought","catalog":"driver","at":[86,30,104],"use":"Flywheels"},
+    {"id":"battery","name":"Battery 3S","source":"bought","catalog":"battery","at":[-110,30,100],"use":"Power"},
+    {"id":"buck","name":"Buck converter","source":"bought","catalog":"buck","at":[-30,30,122],"use":"Power"},
+    {"id":"tof","name":"Safety sensor","source":"bought","catalog":"tof","use":"Safety","shapes":[
+      {"shape":"box","size":[10,50,50],"at":[202,55,0],"color":"#f7f7f4"},
+      {"shape":"box","size":[3,18,25],"at":[209,60,0],"color":"#7a3fb0"},
+      {"shape":"box","size":[3,5,9],"at":[211,60,0],"color":"#26282e"}
+    ]},
+    {"id":"button","name":"Trigger button","source":"bought","catalog":"button","at":[170,30,-90],"use":"Trigger"}
+  ],
+  "wiring": [
+    {"from":"battery.+","to":"buck.IN+","kind":"power","volts":11.1,"wire":"14 AWG red, 15 A fuse at the battery"},
+    {"from":"battery.+","to":"driver.B+","kind":"power","volts":11.1,"wire":"14 AWG red, after the same fuse"},
+    {"from":"buck.OUT+","to":"esp32.5V","kind":"power","volts":5,"wire":"20 AWG orange, set to 5.0 V first"},
+    {"from":"buck.OUT+","to":"driver.VCC","kind":"power","volts":5,"wire":"20 AWG orange"},
+    {"from":"buck.OUT+","to":"servo.V+","kind":"power","volts":5,"wire":"20 AWG orange"},
+    {"from":"esp32.3V3","to":"tof.VIN","kind":"power","volts":3.3,"wire":"24 AWG orange"},
+    {"from":"esp32.GPIO25","to":"driver.RPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"esp32.GPIO26","to":"driver.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
+    {"from":"esp32.GPIO21","to":"tof.SDA","kind":"signal","wire":"24 AWG blue"},
+    {"from":"esp32.GPIO22","to":"tof.SCL","kind":"signal","wire":"24 AWG blue"},
+    {"from":"esp32.GPIO18","to":"servo.Signal","kind":"signal","wire":"24 AWG blue"},
+    {"from":"esp32.GPIO27","to":"button.1","kind":"signal","wire":"24 AWG blue, other side to ground"},
+    {"from":"driver.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"16 AWG, second motor reversed so the wheels counter-rotate"},
+    {"from":"battery.-","to":"buck.IN-","kind":"ground","wire":"14 AWG black"},
+    {"from":"battery.-","to":"driver.B-","kind":"ground","wire":"14 AWG black"},
+    {"from":"buck.OUT-","to":"esp32.GND","kind":"ground","wire":"20 AWG black"},
+    {"from":"buck.OUT-","to":"servo.GND","kind":"ground","wire":"20 AWG black"},
+    {"from":"esp32.GND","to":"driver.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"esp32.GND","to":"tof.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"esp32.GND","to":"button.2","kind":"ground","wire":"24 AWG black"}
+  ]
+}

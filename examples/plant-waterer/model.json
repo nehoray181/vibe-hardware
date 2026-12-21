@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "title": "Plant waterer",
+  "summary": "Checks the soil and pumps water from a small tank.",
+  "budget": 90,
+  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},{"name":"Silicone tube, 1 m","use":"Water","price":4,"qty":1}],
+  "parts": [
+    {"id":"tray","name":"Base tray","source":"printed","shapes":[
+      {"shape":"box","size":[300,16,180],"at":[0,8,0],"color":"#474d58"}
+    ]},
+    {"id":"pot","name":"Plant pot","source":"owned","shapes":[
+      {"shape":"cylinder","radiusBottom":46,"radiusTop":66,"height":100,"at":[-70,66,0],"color":"#d8693f"},
+      {"shape":"cylinder","radius":71,"height":16,"at":[-70,116,0],"color":"#d8693f"},
+      {"shape":"cylinder","radius":63,"height":3,"at":[-70,124,0],"color":"#5a3b2a"}
+    ]},
+    {"id":"plant","name":"The plant","source":"owned","shapes":[
+      {"shape":"cylinder","radiusBottom":4.5,"radiusTop":3.5,"height":90,"at":[-70,165,0],"color":"#3b7d3a"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-36,190,0],"rotate":[0,0,-48],"color":"#58b657"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,29.44],"rotate":[41.569219381653056,0,-24.000000000000007],"color":"#3f9a47"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,29.44],"rotate":[41.569219381653056,0,23.99999999999999],"color":"#58b657"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-104,214,0],"rotate":[5.878304635907295e-15,0,48],"color":"#3f9a47"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,-29.44],"rotate":[-41.56921938165305,0,24.00000000000002],"color":"#58b657"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,-29.44],"rotate":[-41.569219381653056,0,-24.000000000000007],"color":"#3f9a47"},
+      {"shape":"cylinder","radiusBottom":16,"radiusTop":1,"height":80,"at":[-70,240,0],"color":"#58b657"}
+    ]},
+    {"id":"tank","name":"Water tank","source":"printed","shapes":[
+      {"shape":"box","size":[100,130,110],"at":[90,81,-20],"color":"#9fd4f5"},
+      {"shape":"box","size":[106,10,116],"at":[90,150,-20],"color":"#f7f7f4"}
+    ]},
+    {"id":"pump","name":"Mini pump","source":"bought","catalog":"pump","at":[80,154,-20],"use":"Water"},
+    {"id":"tube","name":"Silicone tube","source":"supply","shapes":[
+      {"shape":"cylinder","radius":4.5,"height":30,"at":[100,202,-20],"color":"#f7f7f4"},
+      {"shape":"cylinder","radius":4.5,"height":125,"axis":"x","at":[40,215,-20],"color":"#f7f7f4"},
+      {"shape":"cylinder","radius":4.5,"height":75,"at":[-23,180,-20],"color":"#f7f7f4"}
+    ]},
+    {"id":"soil","name":"Soil sensor","source":"bought","catalog":"soil","use":"Moisture","shapes":[
+      {"shape":"box","size":[20,70,2],"at":[-44,144,40],"color":"#d9a13b"},
+      {"shape":"box","size":[22,20,4],"at":[-44,186,40],"color":"#26282e"}
+    ]},
+    {"id":"nano","name":"Arduino Nano","source":"bought","catalog":"nano","at":[82,17,66],"use":"Brain"},
+    {"id":"driver","name":"Motor driver","source":"bought","catalog":"driver","at":[22,16,62],"use":"Runs the pump"},
+    {"id":"jack","name":"12 V adapter","source":"bought","catalog":"adapter","at":[128,16,66],"use":"Power"}
+  ],
+  "wiring": [
+    {"from":"jack.+","to":"nano.VIN","kind":"power","volts":12,"wire":"22 AWG red"},
+    {"from":"jack.+","to":"driver.B+","kind":"power","volts":12,"wire":"20 AWG red"},
+    {"from":"nano.5V","to":"driver.VCC","kind":"power","volts":5,"wire":"24 AWG orange"},
+    {"from":"nano.5V","to":"soil.VCC","kind":"power","volts":5,"wire":"24 AWG orange"},
+    {"from":"soil.AOUT","to":"nano.A0","kind":"signal","wire":"24 AWG blue"},
+    {"from":"nano.D9","to":"driver.RPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"nano.D8","to":"driver.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
+    {"from":"driver.M+ / M-","to":"pump.+","kind":"power","volts":12,"wire":"20 AWG"},
+    {"from":"jack.-","to":"nano.GND","kind":"ground","wire":"22 AWG black"},
+    {"from":"jack.-","to":"driver.B-","kind":"ground","wire":"20 AWG black"},
+    {"from":"nano.GND","to":"driver.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"nano.GND","to":"soil.GND","kind":"ground","wire":"24 AWG black"}
+  ]
+}

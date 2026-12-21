@@ -1,24 +1,71 @@
 # Vibe Hardware
 
-An open-source workspace for building physical things with an AI agent.
+A local 3D workspace for building physical things with an AI agent.
 
-Describe a device. Your agent models it in 3D, picks real parts within your price range, draws the wiring, lays out a custom PCB if the build needs one, and prepares a cart you can share.
+You say what you want. Your agent models it, picks parts within your budget and plans the wiring. You look at it in 3D, drag parts around and pin notes to exact spots. The agent gets the notes and changes the model while you watch.
 
-> **Status: design stage.** There is no working app or npm package yet. This repository currently holds the plan and a draft agent skill.
+**Early version.** The 3D workspace, notes, parts, wiring list and cart work. PCB layout, STL export and firmware do not exist yet.
 
-## Planned
+## Start
 
-- **3D workspace**, served locally. Orbit, select, move parts, and pin notes to an exact spot on the model for the agent to work on.
-- **Parts catalog** with 3D models at true size: ESP32, Raspberry Pi, Arduino, servos, stepper and DC motors, sensors, power. Filter by price range.
-- **Wiring** diagram and connection table generated from the parts in the build.
-- **Custom PCB** layout with an order package (Gerber, drill, BOM, placement) to upload to a board house.
-- **Cart** with a share link and a ready message for a personal shopping agent. A person always approves payment.
-- **Agent skills** for each of these steps.
+Needs Node 20 or newer. In any folder:
 
-## Example projects
+```bash
+npx -y github:nehoray181/vibe-hardware init
+```
 
-Dog ball launcher (ESP32), plant waterer (Arduino Nano), camera rover (Raspberry Pi 5).
+```bash
+npx -y github:nehoray181/vibe-hardware serve
+```
 
-## License
+Open http://localhost:4242. `init` adds three example projects to `hardware/` and a skill to `.claude/skills/`. Then tell your agent:
 
-MIT
+> Build a ball launcher for my dog, under $150. Use Vibe Hardware.
+
+An agent that does not read `.claude/skills/` can be pointed at [SKILL.md](skills/vibe-hardware/SKILL.md). It only needs to edit files and run commands.
+
+## How notes reach the agent
+
+1. The agent runs `vibe-hardware wait` in the background.
+2. You add notes and moves, then press Send.
+3. The command ends and prints them, which wakes the agent.
+4. The agent edits `model.json`, and the page updates by itself.
+5. It answers each note, and you see the reply next to it.
+
+If no agent is waiting, sent notes stay queued.
+
+## Files
+
+| File | Who writes it |
+|---|---|
+| `hardware/<id>/model.json` | The agent: parts, shapes, wiring ([format](skills/vibe-hardware/model-format.md)) |
+| `hardware/<id>/workspace.json` | The workspace: your notes, moves and cart changes |
+
+## Good to know
+
+- The server listens on your computer only and refuses requests from other sites. The page loads its font from Google Fonts; everything else is local.
+- Catalog prices are samples, and the 3D parts are simplified shapes at about true size.
+- The example projects are plans. Nobody has built or tested them. Check datasheets before you connect power.
+- The cart buys nothing. It writes a message for a shopping agent of your choice.
+
+## Next
+
+- Printable STL export
+- Wiring diagram, next to the list
+- PCB layout with order files for a board house
+- Cart links that open without the app
+- Firmware skill
+
+## Development
+
+No dependencies and no build step.
+
+```bash
+npm test
+```
+
+```bash
+npm start
+```
+
+MIT license

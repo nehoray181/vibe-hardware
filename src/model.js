@@ -1,0 +1,95 @@
+// Reads and checks model.json, the file the agent owns. All lengths are millimetres, y is up.
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const vec = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
+const ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,40}$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const SOURCES = ['printed', 'bought', 'owned', 'supply'];
+const KINDS = ['power', 'signal', 'ground'];
+
+function shapeErrors(s, where) {
+  const e = [], pos = (k) => { if (!(num(s[k]) && s[k] > 0)) e.push(`${where}: "${k}" must be a number above 0`); };
+  if (!s || typeof s !== 'object') return [`${where}: must be an object`];
+  if (s.shape === 'box') { if (!(vec(s.size) && s.size.every((v) => v > 0))) e.push(`${where}: "size" must be [width, height, depth] above 0`); }
+  else if (s.shape === 'sphere') pos('radius');
+  else if (s.shape === 'cylinder') {
+    pos('height');
+    if (s.radius === undefined) { pos('radiusBottom'); pos('radiusTop'); } else pos('radius');
+    if (s.axis !== undefined && !['x', 'y', 'z'].includes(s.axis)) e.push(`${where}: "axis" must be x, y or z`);
+  } else e.push(`${where}: "shape" must be box, cylinder or sphere`);
+  if (s.at !== undefined && !vec(s.at)) e.push(`${where}: "at" must be [x, y, z]`);
+  if (s.rotate !== undefined && !vec(s.rotate)) e.push(`${where}: "rotate" must be [x, y, z] degrees`);
+  if (s.color !== undefined && !COLOR.test(s.color)) e.push(`${where}: "color" must look like #a1b2c3`);
+  return e;
+}
+
+export function checkModel(m, catalog) {
+  const errors = [], warnings = [], ids = new Map();
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return { errors: ['model.json must hold an object'], warnings };
+  if (m.version !== 1) errors.push('"version" must be 1');
+  if (typeof m.title !== 'string' || !m.title.trim()) errors.push('"title" is missing');
+  if (m.budget !== undefined && !(num(m.budget) && m.budget >= 0)) errors.push('"budget" must be a number');
+  if (!Array.isArray(m.parts)) return { errors: [...errors, '"parts" must be a list'], warnings };
+  m.parts.forEach((p, i) => {
+    const w = `parts[${i}]${p && p.id ? ` (${p.id})` : ''}`;
+    if (!p || typeof p !== 'object') { errors.push(`${w}: must be an object`); return; }
+    if (!ID.test(p.id || '')) errors.push(`${w}: "id" must start with a letter and use only letters, digits, - and _`);
+    else if (ids.has(p.id)) errors.push(`${w}: the id is used twice`);
+    ids.set(p.id, p);
+    if (typeof p.name !== 'string' || !p.name) errors.push(`${w}: "name" is missing`);
+    if (!SOURCES.includes(p.source)) errors.push(`${w}: "source" must be one of ${SOURCES.join(', ')}`);
+    if (p.at !== undefined && !vec(p.at)) errors.push(`${w}: "at" must be [x, y, z]`);
+    if (p.rotate !== undefined && !vec(p.rotate)) errors.push(`${w}: "rotate" must be [x, y, z] degrees`);
+    if (p.qty !== undefined && !(Number.isInteger(p.qty) && p.qty > 0)) errors.push(`${w}: "qty" must be a whole number above 0`);
+    if (p.price !== undefined && !(num(p.price) && p.price >= 0)) errors.push(`${w}: "price" must be a number`);
+    if (p.catalog !== undefined && !catalog.has(p.catalog)) errors.push(`${w}: "${p.catalog}" is not in the catalog. Remove "catalog" and give the part its own "shapes" and "price"`);
+    if (p.shapes === undefined) { if (!catalog.has(p.catalog)) errors.push(`${w}: needs "shapes" or a "catalog" id`); }
+    else if (!Array.isArray(p.shapes) || !p.shapes.length) errors.push(`${w}: "shapes" must be a list with at least one shape`);
+    else p.shapes.forEach((s, k) => errors.push(...shapeErrors(s, `${w} shapes[${k}]`)));
+    if (p.source === 'bought' && !p.catalog && p.price === undefined) warnings.push(`${w}: bought, but has no "catalog" id or "price", so the cart cannot total it`);
+  });
+  if (m.supplies !== undefined) {
+    if (!Array.isArray(m.supplies)) errors.push('"supplies" must be a list');
+    else m.supplies.forEach((s, i) => { if (!s || typeof s.name !== 'string' || !num(s.price) || s.price < 0) errors.push(`supplies[${i}]: needs "name" and "price"`); });
+  }
+  if (m.simulate !== undefined && !(m.simulate && vec(m.simulate.from) && vec(m.simulate.velocity))) errors.push('"simulate" needs "from" and "velocity" as [x, y, z]');
+  if (m.wiring !== undefined) {
+    if (!Array.isArray(m.wiring)) errors.push('"wiring" must be a list');
+    else m.wiring.forEach((w, i) => checkWire(w, i, ids, catalog, errors, warnings));
+  }
+  return { errors, warnings };
+}
+
+const split = (s) => { const i = String(s).indexOf('.'); return [String(s).slice(0, i), String(s).slice(i + 1)]; };
+function checkWire(w, i, ids, catalog, errors, warnings) {
+  const at = `wiring[${i}]`;
+  if (!w || typeof w.from !== 'string' || typeof w.to !== 'string') { errors.push(`${at}: needs "from" and "to" as "partId.pin"`); return; }
+  if (!KINDS.includes(w.kind)) errors.push(`${at}: "kind" must be ${KINDS.join(', ')}`);
+  const [a, ap] = split(w.from), [b, bp] = split(w.to);
+  let ok = true;
+  for (const [id, pin, end] of [[a, ap, w.from], [b, bp, w.to]]) if (!ids.has(id) || !pin) { errors.push(`${at}: "${end}" does not name a part and a pin`); ok = false; }
+  if (!ok) return;
+  const A = catalog.get(ids.get(a).catalog), B = catalog.get(ids.get(b).catalog);
+  if (w.kind === 'power') {
+    if (!num(w.volts)) { warnings.push(`${at}: ${w.from} to ${w.to} has no "volts"`); return; }
+    const r = B && B.power && B.power[bp];
+    if (r && (w.volts < r[0] || w.volts > r[1])) warnings.push(`${at}: ${w.to} takes ${r[0]} to ${r[1]} V, but gets ${w.volts} V`);
+  }
+  if (w.kind === 'signal' && A && B) {
+    const max = B.logicMax ?? B.logic;
+    if (A.logic > (max === 3.3 ? 3.6 : max ?? Infinity)) warnings.push(`${at}: ${w.from} sends ${A.logic} V, but ${w.to} takes ${max} V. Add a level shifter`);
+  }
+}
+
+// One row per thing to buy, merged by catalog id.
+export function cartOf(m, catalog, overrides = {}) {
+  const rows = new Map();
+  for (const p of m.parts) {
+    if (p.source !== 'bought') continue;
+    const c = catalog.get(p.catalog), key = p.catalog || `part-${p.id}`, n = p.qty || 1, row = rows.get(key);
+    if (row) { row.qty += n; if (p.use && !row.use.includes(p.use)) row.use += `, ${p.use}`; }
+    else rows.set(key, { key, name: c ? c.name : p.name, spec: c ? c.spec : p.spec || '', use: p.use || p.name, price: p.price ?? (c ? c.price : null), qty: n, url: typeof p.url === 'string' && /^https:\/\//.test(p.url) ? p.url : null });
+  }
+  (m.supplies || []).forEach((s, i) => rows.set(`supply-${i}`, { key: `supply-${i}`, name: s.name, spec: '', use: s.use || '', price: s.price, qty: s.qty || 1, url: null }));
+  const list = [...rows.values()].map((r) => ({ ...r, needed: r.qty, qty: overrides[r.key] ?? r.qty }));
+  return { rows: list, total: Math.round(list.reduce((t, r) => t + (r.price || 0) * r.qty, 0) * 100) / 100, unpriced: list.filter((r) => r.price === null).length };
+}

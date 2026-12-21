@@ -1,0 +1,13 @@
+{
+  "name": "vibe-hardware",
+  "version": "0.1.0",
+  "description": "A local 3D workspace for building physical things with an AI agent.",
+  "type": "module",
+  "bin": { "vibe-hardware": "bin/vibe-hardware.js" },
+  "files": ["bin", "src", "web", "catalog", "examples", "skills"],
+  "scripts": { "start": "node bin/vibe-hardware.js serve", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "repository": { "type": "git", "url": "git+https://github.com/nehoray181/vibe-hardware.git" },
+  "keywords": ["hardware", "agent", "3d", "esp32", "arduino", "raspberry-pi", "skills"],
+  "license": "MIT"
+}

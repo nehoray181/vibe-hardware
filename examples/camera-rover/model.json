@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "Camera rover",
+  "summary": "Drives around the house and streams video.",
+  "budget": 250,
+  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1}],
+  "parts": [
+    {"id":"body","name":"Chassis","source":"printed","shapes":[
+      {"shape":"box","size":[300,20,110],"at":[0,57,0],"color":"#66707f"},
+      {"shape":"box","size":[24,28,110],"at":[162,57,0],"color":"#f7f7f4"}
+    ]},
+    {"id":"wheels","name":"Wheels ×4","source":"printed","shapes":[
+      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[-95,33,76],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[-95,33,76],"color":"#a9b0bb"},
+      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[95,33,76],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[95,33,76],"color":"#a9b0bb"},
+      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[-95,33,-76],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[-95,33,-76],"color":"#a9b0bb"},
+      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[95,33,-76],"color":"#26282e"},
+      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[95,33,-76],"color":"#a9b0bb"}
+    ]},
+    {"id":"motors","name":"Gear motors ×4","source":"bought","catalog":"gearmotor","qty":4,"use":"Drive","shapes":[
+      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[-95,33,36],"color":"#c6cad1"},
+      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[95,33,36],"color":"#c6cad1"},
+      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[-95,33,-36],"color":"#c6cad1"},
+      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[95,33,-36],"color":"#c6cad1"}
+    ]},
+    {"id":"battery","name":"Battery 3S","source":"bought","catalog":"battery","at":[-104,67,0],"use":"Power"},
+    {"id":"driverL","name":"Motor driver left","source":"bought","catalog":"driver","at":[-32,67,27],"use":"Left wheels"},
+    {"id":"driverR","name":"Motor driver right","source":"bought","catalog":"driver","at":[-32,67,-27],"use":"Right wheels"},
+    {"id":"pi","name":"Raspberry Pi 5","source":"bought","catalog":"pi","at":[48,72,-18],"use":"Brain"},
+    {"id":"buck","name":"5 V converter","source":"bought","catalog":"buck5a","at":[46,67,40],"use":"Power"},
+    {"id":"mast","name":"Camera mast","source":"printed","shapes":[
+      {"shape":"cylinder","radius":7,"height":80,"at":[128,107,0],"color":"#f7f7f4"},
+      {"shape":"box","size":[34,32,42],"at":[132,160,0],"color":"#a9b0bb"}
+    ]},
+    {"id":"camera","name":"Camera","source":"bought","catalog":"camera","use":"Video","shapes":[
+      {"shape":"box","size":[4,24,25],"at":[151,160,0],"color":"#2e8b4f"},
+      {"shape":"cylinder","radiusBottom":8,"radiusTop":7,"height":9,"axis":"x","at":[157,160,0],"color":"#26282e"}
+    ]}
+  ],
+  "wiring": [
+    {"from":"battery.+","to":"buck.IN+","kind":"power","volts":11.1,"wire":"16 AWG red, 10 A fuse at the battery"},
+    {"from":"battery.+","to":"driverL.B+","kind":"power","volts":11.1,"wire":"16 AWG red, after the same fuse"},
+    {"from":"battery.+","to":"driverR.B+","kind":"power","volts":11.1,"wire":"16 AWG red, after the same fuse"},
+    {"from":"buck.OUT+","to":"pi.5V","kind":"power","volts":5,"wire":"18 AWG orange, set to 5.1 V first"},
+    {"from":"buck.OUT+","to":"driverL.VCC","kind":"power","volts":5,"wire":"22 AWG orange"},
+    {"from":"buck.OUT+","to":"driverR.VCC","kind":"power","volts":5,"wire":"22 AWG orange"},
+    {"from":"pi.GPIO12","to":"driverL.RPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"pi.GPIO5","to":"driverL.LPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"pi.GPIO13","to":"driverR.RPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"pi.GPIO6","to":"driverR.LPWM","kind":"signal","wire":"24 AWG blue"},
+    {"from":"pi.GPIO16","to":"driverL.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
+    {"from":"pi.GPIO20","to":"driverR.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
+    {"from":"camera.CSI","to":"pi.CAM0","kind":"signal","wire":"Ribbon cable"},
+    {"from":"driverL.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"18 AWG, both left motors"},
+    {"from":"driverR.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"18 AWG, both right motors"},
+    {"from":"battery.-","to":"buck.IN-","kind":"ground","wire":"16 AWG black"},
+    {"from":"battery.-","to":"driverL.B-","kind":"ground","wire":"16 AWG black"},
+    {"from":"battery.-","to":"driverR.B-","kind":"ground","wire":"16 AWG black"},
+    {"from":"buck.OUT-","to":"pi.GND","kind":"ground","wire":"18 AWG black"},
+    {"from":"pi.GND","to":"driverL.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"pi.GND","to":"driverR.GND","kind":"ground","wire":"24 AWG black"}
+  ]
+}

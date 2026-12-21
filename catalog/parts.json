@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "pricesAre": "samples in US dollars, not live quotes",
+  "parts": [
+  {"id":"esp32","name":"ESP32 DevKit","spec":"Wi-Fi and Bluetooth, 3.3 V logic","type":"Brains","price":9,"logic":3.3,"power":{"5V":[4.5,5.5],"3V3":[3,3.6]},"shapes":[
+    {"shape":"box","size":[55,2,28],"at":[0,1,0],"color":"#26282e"},
+    {"shape":"box","size":[18,3.5,16],"at":[10,3.5,0],"color":"#c6cad1"},
+    {"shape":"box","size":[6.5,1,18],"at":[23.5,2.5,0],"color":"#3a3d45"},
+    {"shape":"box","size":[8,3.5,9],"at":[-25,3.5,0],"color":"#c6cad1"},
+    {"shape":"box","size":[4,2,4],"at":[-15,3,8],"color":"#f7f7f4"},
+    {"shape":"box","size":[4,2,4],"at":[-15,3,-8],"color":"#f7f7f4"},
+    {"shape":"box","size":[50,2.5,2.5],"at":[0,0.5,12.5],"color":"#d9a521"},
+    {"shape":"box","size":[50,2.5,2.5],"at":[0,0.5,-12.5],"color":"#d9a521"}
+  ]},
+  {"id":"pi","name":"Raspberry Pi 5, 4 GB","spec":"Runs Linux, has camera ports","type":"Brains","price":65,"logic":3.3,"power":{"5V":[4.75,5.25]},"shapes":[
+    {"shape":"box","size":[85,2,56],"at":[0,1,0],"color":"#2e8b4f"},
+    {"shape":"box","size":[15,2.5,15],"at":[-6,3.2,-2],"color":"#c6cad1"},
+    {"shape":"box","size":[11,2,11],"at":[-24,3,-3],"color":"#26282e"},
+    {"shape":"box","size":[18,13.5,16],"at":[36,8.5,-17],"color":"#c6cad1"},
+    {"shape":"box","size":[18,16,14],"at":[36,10,1],"color":"#c6cad1"},
+    {"shape":"box","size":[18,16,14],"at":[36,10,18],"color":"#c6cad1"},
+    {"shape":"box","size":[51,8,5],"at":[-9,6,-24.5],"color":"#26282e"},
+    {"shape":"box","size":[9,3.5,7],"at":[-32,3.5,25],"color":"#c6cad1"},
+    {"shape":"box","size":[7,3.5,7],"at":[-17,3.5,25],"color":"#c6cad1"},
+    {"shape":"box","size":[7,3.5,7],"at":[-4,3.5,25],"color":"#c6cad1"}
+  ]},
+  {"id":"uno","name":"Arduino Uno R4","spec":"5 V logic, easiest to start with","type":"Brains","price":20,"logic":5,"power":{"5V":[4.75,5.25],"VIN":[6,24]},"shapes":[
+    {"shape":"box","size":[69,2,53],"at":[0,1,0],"color":"#1c7f94"},
+    {"shape":"box","size":[16,11,12],"at":[-30,7.5,-13],"color":"#c6cad1"},
+    {"shape":"box","size":[14,11,9],"at":[-29,7.5,19],"color":"#26282e"},
+    {"shape":"box","size":[35,3,8],"at":[9,3.5,9],"color":"#26282e"},
+    {"shape":"box","size":[46,8.5,2.5],"at":[9,6,-24],"color":"#26282e"},
+    {"shape":"box","size":[38,8.5,2.5],"at":[12,6,24],"color":"#26282e"}
+  ]},
+  {"id":"nano","name":"Arduino Nano","spec":"5 V logic, breadboard size","type":"Brains","price":21,"logic":5,"power":{"5V":[4.75,5.25],"VIN":[7,12.6]},"shapes":[
+    {"shape":"box","size":[45,2,18],"at":[0,1,0],"color":"#2b6de0"},
+    {"shape":"box","size":[7,7,7],"at":[2,3,0],"rotate":[0,45,0],"color":"#26282e"},
+    {"shape":"box","size":[8,4,8],"at":[-20,4,0],"color":"#c6cad1"},
+    {"shape":"box","size":[38,2.5,2.5],"at":[0,0.5,7.5],"color":"#d9a521"},
+    {"shape":"box","size":[38,2.5,2.5],"at":[0,0.5,-7.5],"color":"#d9a521"}
+  ]},
+  {"id":"servo","name":"SG90 micro servo","spec":"Turns 180°, 1.8 kg·cm at 4.8 V","type":"Motion","price":4,"power":{"V+":[4.8,6]},"shapes":[
+    {"shape":"box","size":[23,22,12],"at":[0,11,0],"color":"#2b6de0"},
+    {"shape":"box","size":[32,2.5,12],"at":[0,17,0],"color":"#2b6de0"},
+    {"shape":"cylinder","radius":5.8,"height":5,"at":[5.5,24.5,0],"color":"#2b6de0"},
+    {"shape":"cylinder","radius":2.5,"height":4,"at":[5.5,28.5,0],"color":"#f7f7f4"},
+    {"shape":"box","size":[21,1.6,5],"at":[11,30.5,0],"color":"#f7f7f4"}
+  ]},
+  {"id":"servoBig","name":"MG996R servo","spec":"Metal gears, about 9 kg·cm","type":"Motion","price":9,"power":{"V+":[4.8,7.2]},"shapes":[
+    {"shape":"box","size":[40,37,20],"at":[0,18.5,0],"color":"#26282e"},
+    {"shape":"box","size":[54,3,20],"at":[0,28,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":9,"height":4,"at":[10,39,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":11,"height":3,"at":[10,42.5,0],"color":"#f7f7f4"},
+    {"shape":"cylinder","radius":3,"height":2,"at":[10,45,0],"color":"#d9a521"}
+  ]},
+  {"id":"stepper","name":"NEMA 17 stepper","spec":"1.8° per step, needs a stepper driver","type":"Motion","price":14,"shapes":[
+    {"shape":"box","size":[42,9,42],"at":[0,4.5,0],"color":"#c6cad1"},
+    {"shape":"box","size":[42,24,42],"at":[0,21,0],"color":"#26282e"},
+    {"shape":"box","size":[42,8,42],"at":[0,37,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":11,"height":2,"at":[0,42,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":2.5,"height":22,"at":[0,53,0],"color":"#e4e6ea"},
+    {"shape":"box","size":[16,7,5],"at":[0,6,23],"color":"#f7f7f4"}
+  ]},
+  {"id":"motor","name":"550 DC motor","spec":"12 V, high speed, needs a driver","type":"Motion","price":8,"power":{"+":[3,14]},"shapes":[
+    {"shape":"cylinder","radius":18.5,"height":56,"axis":"x","at":[0,18.5,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":19.5,"height":14,"axis":"x","at":[8,18.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":8.5,"height":4,"axis":"x","at":[30,18.5,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":2,"height":14,"axis":"x","at":[38,18.5,0],"color":"#e4e6ea"},
+    {"shape":"cylinder","radius":15,"height":3,"axis":"x","at":[-29,18.5,0],"color":"#26282e"}
+  ]},
+  {"id":"gearmotor","name":"12 V gear motor","spec":"Slow and strong, for wheels","type":"Motion","price":12,"power":{"+":[3,13]},"shapes":[
+    {"shape":"cylinder","radius":12.5,"height":30,"axis":"z","at":[0,12.5,-8],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":12.5,"height":18,"axis":"z","at":[0,12.5,16],"color":"#26282e"},
+    {"shape":"cylinder","radius":2,"height":14,"axis":"z","at":[0,12.5,32],"color":"#e4e6ea"}
+  ]},
+  {"id":"pump","name":"Mini water pump","spec":"12 V, moves water through a tube","type":"Motion","price":7,"power":{"+":[6,13]},"shapes":[
+    {"shape":"cylinder","radius":14,"height":30,"axis":"x","at":[0,14,0],"color":"#f7f7f4"},
+    {"shape":"cylinder","radius":14,"height":16,"axis":"x","at":[20,14,0],"color":"#2b6de0"},
+    {"shape":"cylinder","radius":3.5,"height":14,"at":[20,32,0],"color":"#2b6de0"},
+    {"shape":"cylinder","radius":3.5,"height":10,"axis":"x","at":[32,14,0],"color":"#2b6de0"}
+  ]},
+  {"id":"driver","name":"BTS7960 motor driver","spec":"One 12 V motor channel, 3.3 V or 5 V logic","type":"Motion","price":11,"power":{"VCC":[4.5,5.5],"B+":[6,27]},"shapes":[
+    {"shape":"box","size":[50,2,50],"at":[0,1,0],"color":"#2b6de0"},
+    {"shape":"box","size":[38,20,26],"at":[2,13,6],"color":"#26282e"},
+    {"shape":"box","size":[38,5,2],"at":[2,25,-3],"color":"#3b3e47"},
+    {"shape":"box","size":[38,5,2],"at":[2,25,6],"color":"#3b3e47"},
+    {"shape":"box","size":[38,5,2],"at":[2,25,15],"color":"#3b3e47"},
+    {"shape":"box","size":[38,10,9],"at":[0,7,-19],"color":"#3aa564"}
+  ]},
+  {"id":"tof","name":"VL53L1X distance sensor","spec":"Sees up to 4 m, I2C","type":"Sensors","price":12,"logicMax":3.6,"power":{"VIN":[2.8,5.5]},"shapes":[
+    {"shape":"box","size":[25,2,18],"at":[0,1,0],"color":"#7a3fb0"},
+    {"shape":"box","size":[6,2,3.5],"at":[0,3,1],"color":"#26282e"},
+    {"shape":"cylinder","radius":1.6,"height":2.2,"at":[-10,1,-6.5],"color":"#d9a521"},
+    {"shape":"cylinder","radius":1.6,"height":2.2,"at":[10,1,-6.5],"color":"#d9a521"},
+    {"shape":"box","size":[18,2.5,2.5],"at":[0,2.5,7],"color":"#d9a521"}
+  ]},
+  {"id":"soil","name":"Soil moisture sensor","spec":"Capacitive, analog output","type":"Sensors","price":5,"power":{"VCC":[3.3,5.5]},"shapes":[
+    {"shape":"box","size":[22,1.6,32],"at":[0,1,-22],"color":"#26282e"},
+    {"shape":"box","size":[20,1.2,64],"at":[0,1,24],"color":"#d9a13b"},
+    {"shape":"box","size":[10,4,5],"at":[0,3.5,-34],"color":"#f7f7f4"}
+  ]},
+  {"id":"camera","name":"Pi camera module","spec":"Ribbon cable to a Raspberry Pi","type":"Sensors","price":25,"shapes":[
+    {"shape":"box","size":[25,1.5,24],"at":[0,0.8,0],"color":"#2e8b4f"},
+    {"shape":"box","size":[9,5,9],"at":[0,4,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":3.5,"height":3,"at":[0,8,0],"color":"#5a5f6b"}
+  ]},
+  {"id":"button","name":"Arcade button","spec":"35 mm, momentary","type":"Sensors","price":3,"shapes":[
+    {"shape":"cylinder","radius":17,"height":5,"at":[0,2.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radiusBottom":12.5,"radiusTop":12,"height":7,"at":[0,8,0],"color":"#c23b2b"}
+  ]},
+  {"id":"battery","name":"3S battery pack","spec":"11.1 V Li-ion with protection","type":"Power","price":28,"shapes":[
+    {"shape":"box","size":[80,5,62],"at":[0,2.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":9.2,"height":66,"axis":"x","at":[0,12,-19.5],"color":"#4a78b5"},
+    {"shape":"cylinder","radius":9.2,"height":66,"axis":"x","at":[0,12,0],"color":"#4a78b5"},
+    {"shape":"cylinder","radius":9.2,"height":66,"axis":"x","at":[0,12,19.5],"color":"#4a78b5"},
+    {"shape":"box","size":[3,16,62],"at":[38.5,10,0],"color":"#26282e"},
+    {"shape":"box","size":[3,16,62],"at":[-38.5,10,0],"color":"#26282e"}
+  ]},
+  {"id":"adapter","name":"12 V wall adapter","spec":"2 A, with a barrel jack","type":"Power","price":10,"shapes":[
+    {"shape":"box","size":[24,2,16],"at":[0,1,0],"color":"#2b6de0"},
+    {"shape":"box","size":[14,11,9],"at":[2,7.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":3.2,"height":4,"axis":"x","at":[10,7.5,0],"color":"#c6cad1"}
+  ]},
+  {"id":"buck","name":"5 V buck converter","spec":"Steps 12 V down to 5 V, 3 A","type":"Power","price":4,"power":{"IN+":[6,28]},"shapes":[
+    {"shape":"box","size":[43,2,21],"at":[0,1,0],"color":"#2b6de0"},
+    {"shape":"box","size":[12,7,12],"at":[5,5.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":4.2,"height":10,"at":[-15,7,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":3.8,"height":10,"at":[18,7,3],"color":"#c6cad1"},
+    {"shape":"box","size":[9,9,4.5],"at":[-6,6,7],"color":"#3f7fe8"}
+  ]},
+  {"id":"buck5a","name":"5 V, 5 A converter","spec":"Enough for a Raspberry Pi 5","type":"Power","price":12,"power":{"IN+":[7,24]},"shapes":[
+    {"shape":"box","size":[43,2,21],"at":[0,1,0],"color":"#2b6de0"},
+    {"shape":"box","size":[12,7,12],"at":[5,5.5,0],"color":"#26282e"},
+    {"shape":"cylinder","radius":4.2,"height":10,"at":[-15,7,0],"color":"#c6cad1"},
+    {"shape":"cylinder","radius":3.8,"height":10,"at":[18,7,3],"color":"#c6cad1"},
+    {"shape":"box","size":[9,9,4.5],"at":[-6,6,7],"color":"#3f7fe8"}
+  ]}
+  ]
+}
