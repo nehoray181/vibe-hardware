@@ -153,6 +153,7 @@
     {"from":"buck.OUT-","to":"esp32.GND","kind":"ground","wire":"20 AWG black"},
     {"from":"buck.OUT-","to":"servo.GND","kind":"ground","wire":"20 AWG black"},
     {"from":"esp32.GND","to":"driver.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"esp32.GND","to":"driver.LPWM","kind":"ground","wire":"24 AWG black, keeps the unused direction off"},
     {"from":"esp32.GND","to":"tof.GND","kind":"ground","wire":"24 AWG black"},
     {"from":"esp32.GPIO27","to":"button.1","kind":"signal","wire":"24 AWG blue"},
     {"from":"esp32.GPIO14","to":"autoButton.1","kind":"signal","wire":"24 AWG blue"},
@@ -160,5 +161,9 @@
     {"from":"esp32.GND","to":"button.2","kind":"ground","wire":"24 AWG black"},
     {"from":"esp32.GND","to":"autoButton.2","kind":"ground","wire":"24 AWG black"},
     {"from":"esp32.GND","to":"ballSwitch.C","kind":"ground","wire":"24 AWG black"}
+  ],
+  "code": [
+    {"id": "parts_test", "name": "1. Parts test", "board": "esp32", "about": "Checks each button, the sensor, the servo and the motors on their own. Upload this first.", "libraries": ["VL53L1X@1.3.1"], "before": ["Disconnect the battery. The USB cable powers the board during the upload.", "Take the flywheels off and the balls out."], "after": ["Stay on USB. Open the Serial Monitor at 115200 and check the buttons, the ball switch and the distance.", "Unplug USB, then connect the battery. Hold Throw: the ball release opens. Hold Auto: the motors turn slowly.", "The two wheels must turn so that both push the ball out. If one is wrong, swap its two wires.", "If the ball release turns the wrong way or too far, change the two servo values in the code."]},
+    {"id": "launcher", "name": "2. Launcher", "board": "esp32", "about": "The real program: throw button, auto mode and safety sensor.", "libraries": ["VL53L1X@1.3.1"], "before": ["Finish the parts test first.", "Disconnect the battery. The USB cable powers the board during the upload."], "after": ["Unplug USB. Point the launcher at an empty area, stand behind it and connect the battery.", "Press Throw. It checks that the way is free, spins up and throws one ball. Any button stops it.", "Raise POWER_PERCENT in settings.h in small steps and upload again.", "The sensor sees one narrow area in front of the launcher, and bright sun shortens its range. Never leave the launcher alone with a dog or a child."]}
   ]
 }

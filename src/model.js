@@ -96,6 +96,22 @@ export function checkModel(m, catalog) {
     if (!Array.isArray(m.supplies)) errors.push('"supplies" must be a list');
     else m.supplies.forEach((s, i) => { if (!s || typeof s.name !== 'string' || !num(s.price) || s.price < 0) errors.push(`supplies[${i}]: needs "name" and "price"`); });
   }
+  if (m.code !== undefined) {
+    if (!Array.isArray(m.code)) errors.push('"code" must be a list');
+    else m.code.forEach((c, i) => {
+      const w = `code[${i}]${c && c.id ? ` (${c.id})` : ''}`, texts = (v) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === 'string' && s));
+      if (!c || typeof c !== 'object') { errors.push(`${w}: must be an object`); return; }
+      if (!/^[a-z][a-z0-9_]{0,40}$/.test(c.id || '')) errors.push(`${w}: "id" must start with a letter and use only a-z, 0-9 and _`);
+      else if (m.code.findIndex((x) => x && x.id === c.id) !== i) errors.push(`${w}: the id is used twice`);
+      if (typeof c.name !== 'string' || !c.name) errors.push(`${w}: "name" is missing`);
+      const part = ids.get(c.board), board = part && catalog.get(part.catalog)?.program;
+      if (!part) errors.push(`${w}: "board" must be the id of a part`);
+      else if (!board && !c.fqbn && c.upload !== 'ssh') errors.push(`${w}: ${c.board} is not a board the catalog knows, so set "fqbn", or "upload": "ssh" for a small Linux computer`);
+      if (c.fqbn !== undefined && !/^[\w-]+:[\w-]+:[\w-]+(:[\w=,.-]+)?$/.test(c.fqbn)) errors.push(`${w}: "fqbn" must look like esp32:esp32:esp32`);
+      if (!texts(c.libraries) || (c.libraries || []).some((l) => !/^[A-Za-z0-9][\w .-]*(@[\w.-]+)?$/.test(l))) errors.push(`${w}: "libraries" must be a list of Arduino library names, such as "VL53L1X@1.3.1"`);
+      if (!texts(c.before) || !texts(c.after)) errors.push(`${w}: "before" and "after" must be lists of steps`);
+    });
+  }
   if (m.simulate !== undefined) errors.push(...simErrors(m.simulate, ids));
   if (m.wiring !== undefined) {
     if (!Array.isArray(m.wiring)) errors.push('"wiring" must be a list');

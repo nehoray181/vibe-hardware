@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PKG, PROJECT_ID, UserError, catalogList, printers } from './store.js';
 import { exportFile } from './export.js';
+import { machine } from './code.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -14,13 +15,15 @@ export function createServer(store) {
   const clients = new Set();
   const emit = (type, data) => { for (const c of clients) c.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); };
   const agent = () => ({ listening: store.listening() });
-  let stamps = new Map(), last = '';
+  let stamps = new Map(), last = '', plugged = '';
+  const computer = () => ({ ...machine(), host: store.host() });
   const look = (first) => {
     const now = new Map(store.ids().map((id) => [id, store.stamp(id)]));
     if (!first) {
       for (const [id, s] of now) if (stamps.get(id) !== s) emit('project', { id });
       if ([...now.keys()].join() !== [...stamps.keys()].join()) emit('projects', {});
       const a = JSON.stringify(agent()); if (a !== last) { last = a; emit('agent', agent()); }
+      const c = JSON.stringify(computer()); if (c !== plugged) { plugged = c; emit('computer', computer()); }
     }
     stamps = now;
   };
@@ -40,7 +43,8 @@ export function createServer(store) {
   async function api(req, res, parts) {
     const json = (v, status = 200) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(v)); };
     const [a, id, what, key] = parts, m = req.method;
-    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, printers, printer: store.printer(), agent: agent() });
+    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, printers, printer: store.printer(), agent: agent(), computer: computer() });
+    if (m === 'PUT' && a === 'host') { store.setHost((await body(req)).host); emit('computer', computer()); return json(computer()); }
     if (m === 'PUT' && a === 'printer') { store.setPrinter(await body(req)); emit('printer', store.printer()); return json(store.printer()); }
     if (m === 'GET' && a === 'events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -67,7 +71,9 @@ export function createServer(store) {
     else if (m === 'PUT' && what === 'cart') {
       if (typeof b.key !== 'string' || !/^[\w-]{1,80}$/.test(b.key) || b.key === '__proto__' || !(b.qty === null || (Number.isInteger(b.qty) && b.qty >= 0 && b.qty < 1000))) throw new UserError('Bad amount');
       store.setQty(id, b.key, b.qty);
-    } else if (m === 'POST' && what === 'send') store.send(id);
+    } else if (m === 'POST' && what === 'uploads') { if (typeof b.program !== 'string') throw new UserError('Which program?'); store.askUpload(id, b.program); }
+    else if (m === 'DELETE' && what === 'uploads') store.cancelUpload(id, key);
+    else if (m === 'POST' && what === 'send') store.send(id);
     else return json({ error: 'Not found' }, 404);
     stamps.set(id, ''); // tell every open page
     return json(store.view(id));

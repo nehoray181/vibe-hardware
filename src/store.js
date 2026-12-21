@@ -6,6 +6,8 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkModel, cartOf } from './model.js';
+import { UserError } from './error.js';
+import { boardOf, checkCode, readFiles, HOST } from './code.js';
 
 export const PKG = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
@@ -16,7 +18,7 @@ export const catalogList = catalogFile.parts;
 const printerFile = JSON.parse(fs.readFileSync(path.join(PKG, 'catalog/printers.json'), 'utf8'));
 export const printers = [printerFile.common, ...printerFile.printers];
 
-export class UserError extends Error {}
+export { UserError };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const goodBed = (b) => Array.isArray(b) && b.length === 3 && b.every((v) => typeof v === 'number' && v >= 50 && v <= 2000);
 const stat = (f) => { try { const s = fs.statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return ''; } };
@@ -44,10 +46,11 @@ export class Store {
     let model;
     try { model = JSON.parse(fs.readFileSync(this.file(id, 'model.json'), 'utf8')); } catch (e) { return { model: null, errors: [`model.json is not valid JSON: ${e.message}`], warnings: [] }; }
     const { errors, warnings } = checkModel(model, catalog);
+    if (!errors.length) { const c = checkCode(model, catalog, (p) => readFiles(this.codeDir(id, p))); warnings.push(...c.errors, ...c.warnings); } // missing code must not hide the model
     return { model: errors.length ? null : model, errors, warnings };
   }
   workspace(id) {
-    const blank = { version: 1, notes: [], moves: {}, cart: {} };
+    const blank = { version: 1, notes: [], moves: {}, cart: {}, uploads: {} };
     const f = this.file(id, 'workspace.json');
     if (!fs.existsSync(f)) return blank;
     try { return { ...blank, ...JSON.parse(fs.readFileSync(f, 'utf8')) }; } catch (e) { throw new UserError(`${f} is damaged: ${e.message}`); }
@@ -71,7 +74,31 @@ export class Store {
       return result;
     } finally { fs.rmdirSync(lock); }
   }
-  stamp(id) { return stat(this.file(id, 'model.json')) + '|' + stat(this.file(id, 'workspace.json')); }
+  stamp(id) { return [stat(this.file(id, 'model.json')), stat(this.file(id, 'workspace.json')), ...this.codeStamps(this.file(id, 'code'), 0)].join('|'); }
+  codeStamps(dir, depth) {
+    try { return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => { const f = path.join(dir, d.name); return d.isDirectory() ? depth < 4 ? this.codeStamps(f, depth + 1) : [] : d.isFile() ? [f + stat(f)] : []; }); } catch { return []; }
+  }
+
+  // ---- code
+  codeDir(id, program) { return path.join(this.dir(id), 'code', program); }
+  code(id, model) { return (model.code || []).map((p) => { const part = model.parts.find((x) => x.id === p.board), c = catalog.get(part.catalog); return { ...p, boardName: c ? c.name : part.name, upload: boardOf(p, part, catalog).upload, dir: this.codeDir(id, p.id), files: readFiles(this.codeDir(id, p.id)).files }; }); }
+  // What the upload command needs to know about one program.
+  job(id, program) {
+    const { model, errors } = this.model(id); if (!model) throw new UserError(errors[0]);
+    const p = (model.code || []).find((x) => x.id === program); if (!p) throw new UserError(`No program "${program}" in ${id}. Its programs: ${(model.code || []).map((x) => x.id).join(', ') || 'none'}`);
+    const part = model.parts.find((x) => x.id === p.board), board = boardOf(p, part, catalog), bad = checkCode({ ...model, code: [p], wiring: [] }, catalog, (x) => readFiles(this.codeDir(id, x))).errors;
+    if (bad.length) throw new UserError(bad[0]);
+    return { project: id, program: p, board, dir: this.codeDir(id, p.id), host: this.host() };
+  }
+  settings() { try { return JSON.parse(fs.readFileSync(path.join(this.root, 'settings.json'), 'utf8')); } catch { return {}; } }
+  host() { const h = this.settings().host; return HOST.test(h || '') ? h : ''; }
+  setHost(host) {
+    if (typeof host !== 'string' || (host && !HOST.test(host))) throw new UserError('Write the address as name@address, such as pi@raspberrypi.local');
+    fs.mkdirSync(this.root, { recursive: true }); writeJson(path.join(this.root, 'settings.json'), { ...this.settings(), host });
+  }
+  askUpload(id, program) { this.job(id, program); this.edit(id, (w) => { const u = w.uploads[program]; if (u && ['sent', 'working'].includes(u.status)) return false; w.uploads[program] = { status: 'sent', at: new Date().toISOString() }; }); }
+  cancelUpload(id, program) { this.edit(id, (w) => { if (!Object.hasOwn(w.uploads, program)) return false; delete w.uploads[program]; }); }
+  setUpload(id, program, status, more = {}) { this.edit(id, (w) => { w.uploads[program] = { status, at: new Date().toISOString(), ...more }; }); }
 
   create(id, title) {
     const dir = this.dir(id);
@@ -82,19 +109,18 @@ export class Store {
   }
   view(id) {
     const { model, errors, warnings } = this.model(id), workspace = this.workspace(id);
-    return { id, model, errors, warnings, workspace, cart: model ? cartOf(model, catalog, workspace.cart) : null };
+    return { id, model, errors, warnings, workspace, cart: model ? cartOf(model, catalog, workspace.cart) : null, code: model ? this.code(id, model) : [] };
   }
 
   // The person's printer, shared by all projects. Kept in settings.json next to them.
   printer() {
-    let s = {}; try { s = JSON.parse(fs.readFileSync(path.join(this.root, 'settings.json'), 'utf8')).print || {}; } catch { /* nothing chosen yet */ }
+    const s = this.settings().print || {};
     const known = printers.find((p) => p.id === s.printer), own = s.printer === 'custom' && goodBed(s.bed), p = known || (own ? { id: 'custom', name: 'My printer', bed: s.bed } : printers[0]);
     return { id: p.id, name: p.name, bed: p.bed, chosen: !!(known || own), flex: s.flex !== false, cut: s.cut !== false };
   }
   setPrinter({ printer, bed, flex, cut }) {
     if (printer === 'custom' ? !goodBed(bed) : !printers.some((p) => p.id === printer)) throw new UserError('Choose a printer, or give a bed size from 50 to 2000 mm');
-    fs.mkdirSync(this.root, { recursive: true }); const f = path.join(this.root, 'settings.json'); let all = {}; try { all = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* new file */ }
-    writeJson(f, { ...all, print: { printer, ...(printer === 'custom' ? { bed } : {}), flex: flex !== false, cut: cut !== false } });
+    fs.mkdirSync(this.root, { recursive: true }); writeJson(path.join(this.root, 'settings.json'), { ...this.settings(), print: { printer, ...(printer === 'custom' ? { bed } : {}), flex: flex !== false, cut: cut !== false } });
   }
 
   // ---- the person's side
@@ -123,9 +149,9 @@ export class Store {
   // Hand over everything that was sent. Each item is handed over once.
   claim(id) {
     const w0 = this.workspace(id);
-    if (!w0.notes.some((n) => n.status === 'sent') && !Object.values(w0.moves).some((m) => m.status === 'sent')) return null;
+    if (![...w0.notes, ...Object.values(w0.moves), ...Object.values(w0.uploads)].some((x) => x.status === 'sent')) return null;
     const { model } = this.model(id), parts = new Map((model ? model.parts : []).map((p) => [p.id, p]));
-    const out = { project: id, modelFile: this.file(id, 'model.json'), notes: [], moves: [] };
+    const out = { project: id, modelFile: this.file(id, 'model.json'), notes: [], moves: [], uploads: [] }, count = () => out.notes.length + out.moves.length + out.uploads.length;
     this.edit(id, (w) => {
       for (const n of w.notes) if (n.status === 'sent') {
         n.status = 'working';
@@ -133,9 +159,10 @@ export class Store {
         out.notes.push({ id: n.id, part: n.part, partName: p ? p.name : null, point: n.point ? n.point.map((v, i) => Math.round((v + at[i] + by[i]) * 10) / 10) : null, text: n.text });
       }
       for (const [part, m] of Object.entries(w.moves)) if (m.status === 'sent') { m.status = 'working'; out.moves.push({ part, partName: (parts.get(part) || {}).name || null, by: m.by }); }
-      return out.notes.length + out.moves.length || false;
+      for (const [program, u] of Object.entries(w.uploads)) if (u.status === 'sent') { u.status = 'working'; out.uploads.push({ program, run: `upload ${id} ${program}` }); }
+      return count() || false;
     });
-    return out.notes.length + out.moves.length ? out : null;
+    return count() ? out : null;
   }
   reply(id, noteId, text, done) {
     this.edit(id, (w) => { const n = w.notes.find((x) => x.id === noteId); if (!n) throw new UserError(`No note "${noteId}" in ${id}`); n.reply = text; n.repliedAt = new Date().toISOString(); n.status = done ? 'done' : 'answered'; });

@@ -22,8 +22,8 @@ const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
-const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), full: false };
+const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), full: false, prog: null, file: null, host: null };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -67,7 +67,7 @@ function thumb(scene, label, opts = {}) {
 // ---- frame
 function top() {
   const id = S.id || (S.projects[0] || {}).id;
-  $('nav').replaceChildren(...[['projects', 'Projects'], ['build', 'Build', 1], ['parts', 'Parts', 1], ['wiring', 'Wiring', 1], ['cart', 'Cart', 1], ['export', 'Export', 1]].filter((t) => !t[2] || id)
+  $('nav').replaceChildren(...[['projects', 'Projects'], ['build', 'Build', 1], ['parts', 'Parts', 1], ['wiring', 'Wiring', 1], ['cart', 'Cart', 1], ['code', 'Code', 1], ['export', 'Export', 1]].filter((t) => !t[2] || id)
     .map(([p, name, own]) => h('a', { href: own ? `#/${p}/${id}` : `#/${p}`, 'aria-current': S.page === p ? 'page' : null }, name)));
   agentBar();
 }
@@ -157,7 +157,7 @@ function buildParts() {
   const by = sel ? moveOf(sel.id) : ZERO, c = sel && S.cat.get(sel.catalog);
   $('props').replaceChildren(h('h2', {}, sel ? sel.name : m.title), h('p', { class: 'small soft' }, sel ? ({ printed: '3D printed', bought: c ? `${c.name}. ${c.spec}` : 'Bought part', owned: 'Already yours', supply: 'Supply' }[sel.source]) : m.summary || 'Select a part to see its size and position.'),
     ...(sel && bench ? [h('div', { class: 'grid' }, h('span', { class: 'soft' }, 'Move, mm'), ['X', 'Y', 'Z'].map((n, i) => h('label', { class: 'axis' }, h('b', { class: n.toLowerCase() }, n), h('input', { id: 'move-' + n, type: 'number', step: 5, value: by[i], 'aria-label': `Move along ${n} in millimetres`, onchange: (e) => { const v = moveOf(sel.id).slice(); v[i] = Math.max(-99999, Math.min(99999, +e.target.value || 0)); setMove(sel.id, v); } }))),
-      h('span', { class: 'soft' }, 'Size, mm'), bench.size(sel.id).map((v) => h('span', { class: 'val' }, v))), wiresOf(sel.id)] : []));
+      h('span', { class: 'soft' }, 'Size, mm'), bench.size(sel.id).map((v) => h('span', { class: 'val' }, v))), wiresOf(sel.id)].filter(Boolean) : []));
 
   $('notes').replaceChildren(...notes.map((n, i) => h('article', { class: 'note', id: 'note-' + n.id }, h('span', { class: 'pin' + (n.status === 'done' ? ' done' : '') }, i + 1), h('div', {}, h('header', {}, h('span', {}, noteName(n)), h('span', {}, STATUS[n.status])), h('p', {}, n.text), n.reply ? h('div', { class: 'reply' }, h('b', {}, 'Agent: '), n.reply) : null,
     ['draft', 'done'].includes(n.status) ? h('button', { class: 'link', onclick: () => change('DELETE', 'notes/' + n.id) }, n.status === 'draft' ? 'Delete' : 'Clear') : null))));
@@ -203,11 +203,11 @@ function openSim() {
   const sim = S.data.model.simulate, box = $('simbox'); if (!sim || !bench || !box) return;
   ui.sim = { rpm: Math.min(ui.sim ? ui.sim.rpm : sim.rpm, sim.maxRpm || sim.rpm) || 0, since: null };
   const max = sim.maxRpm || sim.rpm, facts = h('dl', {}), arc = sim.throw ? h('canvas', { id: 'arc', role: 'img', 'aria-label': 'Side view of the flight' }) : null;
-  box.replaceChildren(h('div', { class: 'between' }, h('h2', {}, sim.throw ? 'Throw' : sim.drive ? 'Drive' : 'Motion'), h('button', { class: 'link', type: 'button', onclick: closeSim }, 'Close')),
+  box.replaceChildren(...[h('div', { class: 'between' }, h('h2', {}, sim.throw ? 'Throw' : sim.drive ? 'Drive' : 'Motion'), h('button', { class: 'link', type: 'button', onclick: closeSim }, 'Close')),
     max ? h('label', { for: 'rpm' }, 'Wheel speed', h('output', { id: 'rpmout' })) : null,
     max ? h('input', { id: 'rpm', type: 'range', min: Math.round(max / 20), max, step: Math.max(1, Math.round(max / 200)), value: ui.sim.rpm, oninput: (e) => { ui.sim.rpm = +e.target.value; ui.sim.since = null; bench.pose = null; numbers(); bench.draw(); $('play').textContent = 'Play'; } }) : null,
     facts, ...(arc ? [arc] : []), h('button', { class: 'btn main wide', id: 'play', type: 'button', onclick: () => ui.sim.since === null ? play() : stopSim() }, 'Play'),
-    h('p', { class: 'small soft' }, [sim.throw && `Assumes the wheels pass on ${Math.round(sim.throw.grip * 100)}% of their speed, no wind and no spin. The flight plays ${SLOW} times slower.`, sim.drive && 'Speed without load. Carpet and weight make it slower.', max && 'Wheels are drawn slower than they turn.'].filter(Boolean).join(' ')));
+    h('p', { class: 'small soft' }, [sim.throw && `Assumes the wheels pass on ${Math.round(sim.throw.grip * 100)}% of their speed, no wind and no spin. The flight plays ${SLOW} times slower.`, sim.drive && 'Speed without load. Carpet and weight make it slower.', max && 'Wheels are drawn slower than they turn.'].filter(Boolean).join(' '))].filter(Boolean));
   const numbers = () => {
     const r = ui.sim.res = results(sim, ui.sim.rpm); if ($('rpmout')) $('rpmout').textContent = `${ui.sim.rpm} rpm`;
     const rows = r.throw ? [['Ball speed', `${one(r.throw.speed)} m/s`], ['Lands after', `${one(r.throw.range)} m`], ['Highest point', `${one(r.throw.top)} m`], ['Flight time', `${one(r.throw.seconds)} s`]] : r.drive ? [['Top speed', `${one(r.drive.speed)} m/s, ${one(r.drive.speed * 3.6)} km/h`]] : [];
@@ -315,6 +315,43 @@ function cartPage() {
   view.scrollTop = old; if (focus && $(focus)) $(focus).focus({ preventScroll: true });
 }
 
+// ---- Code. The programs are files on this computer. Upload asks the agent to put one on its board.
+const paint = (text, py) => { // comments, texts and # lines, nothing more
+  const re = py ? /#[^\n]*|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|^#[^\n]*/gm, out = []; let at = 0;
+  for (const m of text.matchAll(re)) { if (m.index > at) out.push(text.slice(at, m.index)); const c = m[0][0]; out.push(h('span', { class: c === '/' || (py && c === '#') ? 'com' : c === '#' ? 'pre' : 'str' }, m[0])); at = m.index + m[0].length; }
+  out.push(text.slice(at)); return out;
+};
+const DOING = { sent: 'Waiting for your agent', working: 'Your agent is on it', done: 'Uploaded', failed: 'Upload failed' };
+function codePage() {
+  const m = S.data.model, all = S.data.code || [], old = view.scrollTop, focus = document.activeElement && document.activeElement.id, C = S.computer;
+  const brains = m.parts.filter((p) => (S.cat.get(p.catalog) || {}).program), bare = brains.filter((b) => !all.some((c) => c.board === b.id)), asked = new Set(S.data.workspace.notes.filter((n) => n.status !== 'done').map((n) => n.text));
+  const ask = (b) => { const text = `Write the program for the ${b.name} (part id: ${b.id}).`, is = asked.has(text); return h('div', { class: 'ask' }, h('p', {}, `No code yet for the ${b.name}.`), h('button', { class: 'btn', disabled: is, onclick: () => change('POST', 'notes', { text }) }, is ? 'Added to your notes' : 'Ask agent to write it'), is ? h('a', { class: 'small', href: '#/build/' + S.id }, 'Send it from Build') : null); };
+  if (!all.length) { view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, m.title + ' code'), h('p', {}, brains.length ? 'The programs that run on the boards in this project.' : 'This project has no board that runs code.'))), bare.map(ask))); return; }
+  const p = all.find((c) => c.id === ui.prog) || all[0], f = p.files.find((x) => x.name === ui.file) || p.files.find((x) => x.name === (p.upload === 'ssh' ? 'main.py' : p.id + '.ino')) || p.files[0], u = (S.data.workspace.uploads || {})[p.id], busy = u && (u.status === 'sent' || u.status === 'working'), pi = p.upload === 'ssh';
+  const boards = [...new Set(all.map((c) => c.board))], n = C.ports ? C.ports.length : null, linked = pi ? !!C.host : n !== 0;
+  const link = pi ? (C.host ? `Uses ${C.host} over your network` : 'Enter the address of the board') : n === null ? 'Connect it to this computer with a USB data cable' : n === 0 ? 'Not connected. Use a USB cable that carries data' : n === 1 ? `Board found on ${C.ports[0].replace('/dev/', '')}` : `${n} boards found. Unplug the ones you do not want`;
+  const list = (title, steps) => steps && steps.length ? [h('h3', {}, title), h('ol', {}, steps.map((s) => h('li', {}, s)))] : [];
+  const saveHost = async (e) => { e.preventDefault(); try { S.computer = await api('PUT', 'host', { host: $('host').value.trim() }); ui.host = null; ui.error = ''; } catch (x) { ui.error = x.message; } alertBar(); codePage(); };
+  const lines = f ? f.text.replace(/\n$/, '').split('\n').length : 0;
+  view.replaceChildren(h('div', { class: 'code' },
+    h('aside', { class: 'tree', 'aria-label': 'Programs' }, boards.map((b) => h('section', {}, h('h2', {}, partOf(b).name), all.filter((c) => c.board === b).map((c) => { const s = (S.data.workspace.uploads || {})[c.id]; return h('button', { class: 'row', id: 'prog-' + c.id, 'aria-pressed': String(c === p), onclick: () => { ui.prog = c.id; ui.file = null; codePage(); } }, h('span', {}, c.name), s ? h('small', { class: 'soft' }, { sent: 'Waiting', working: 'Working', done: 'Uploaded', failed: 'Failed' }[s.status]) : null); }))), bare.map(ask)),
+    h('section', { class: 'source' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, p.name), h('p', {}, p.about || ''))),
+      f ? [h('div', { class: 'files', role: 'group', 'aria-label': 'Files' }, p.files.map((x) => h('button', { id: 'file-' + x.name, 'aria-pressed': String(x === f), onclick: () => { ui.file = x.name; codePage(); } }, x.name)),
+        h('button', { class: 'link', id: 'copycode', onclick: async (e) => { try { await navigator.clipboard.writeText(f.text); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('src')); e.target.textContent = 'Selected. Press copy'; } } }, 'Copy')),
+      h('div', { class: 'sheet', id: 'sheet', tabindex: 0, role: 'region', 'aria-label': f.name }, h('pre', { class: 'nums', 'aria-hidden': 'true' }, Array.from({ length: lines }, (_, i) => i + 1).join('\n')), h('pre', { id: 'src' }, paint(f.text, /\.(py|sh|toml|ya?ml|cfg)$/.test(f.name))))] : h('p', { class: 'warn' }, 'The files of this program are missing. Ask your agent to write them.'),
+      h('p', { class: 'small soft path' }, 'Saved on this computer in ', h('code', {}, p.dir), '. Edit the files there and this page follows.')),
+    h('aside', { class: 'load', 'aria-label': 'Upload' }, h('h2', {}, `Put it on the ${p.boardName}`), h('p', { class: 'link-state' + (linked && n !== null || (pi && C.host) ? ' on' : '') }, link),
+      pi ? h('form', { class: 'host', onsubmit: saveHost }, h('label', { for: 'host' }, 'Board address'), h('div', { class: 'pair' }, h('input', { id: 'host', value: ui.host ?? C.host, placeholder: 'pi@raspberrypi.local', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => { ui.host = e.target.value; } }), h('button', { class: 'btn', type: 'submit' }, 'Save')), h('p', { class: 'small soft' }, 'Signs in with your SSH key. No password is asked for or saved here.')) : null,
+      ...list('Before you upload', p.before),
+      h('button', { class: 'btn main wide', id: 'upload', disabled: busy || !linked || !f, onclick: () => change('POST', 'uploads', { program: p.id }) }, busy ? DOING[u.status] : u && u.status === 'done' ? 'Upload again' : `Upload to ${p.boardName}`),
+      u ? h('div', { class: 'state ' + u.status, role: 'status' }, h('div', { class: 'between' }, h('b', {}, DOING[u.status]), h('span', { class: 'small soft' }, new Date(u.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))),
+        u.status === 'sent' && !S.agent.listening ? h('p', { class: 'small' }, 'No agent is listening. Ask your agent to listen for notes in Vibe Hardware.') : null,
+        u.status === 'done' && u.where ? h('p', { class: 'small soft' }, `On ${u.where}`) : null, u.log ? h('details', { open: u.status === 'failed' }, h('summary', {}, 'Details'), h('pre', { class: 'log' }, u.log)) : null, h('button', { class: 'link', id: 'drop', onclick: () => change('DELETE', 'uploads/' + p.id) }, busy ? 'Cancel' : 'Clear')) : h('p', { class: 'small soft' }, 'Your agent runs the upload and the result shows here.'),
+      !pi && !C.arduino ? h('p', { class: 'small soft' }, 'The Arduino tool is not installed on this computer. Your agent asks you before it installs it.') : null,
+      ...list('After the upload', p.after), (p.libraries || []).length ? [h('h3', {}, 'Libraries'), h('p', { class: 'small soft' }, p.libraries.map((l) => l.replace('@', ' ')).join(', '))] : null)));
+  view.scrollTop = old; if (focus && $(focus)) $(focus).focus({ preventScroll: true });
+}
+
 // ---- Export. The print plan is worked out here from the same code that writes the files.
 let printed = { key: '', plan: null };
 function prints() {
@@ -338,7 +375,7 @@ function exportPage() {
   const get = (name, text, main) => h('a', { class: 'btn' + (main ? ' main' : ''), href: file(name), download: '' }, text);
   const tick = (id, text, on) => h('label', { class: 'tick' }, h('input', { id, type: 'checkbox', checked: on, onchange: (e) => setPrinter({ [id]: e.target.checked }) }), text);
   const n = p ? p.plates.length : 0, rubber = p && m.parts.some((x) => x.source === 'printed' && (x.shapes || []).some((s) => s.finish === 'rubber'));
-  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, `Export ${m.title}`), h('p', {}, 'Everything you need outside this app: what to buy and what to print.')), get('everything.zip', 'Download everything', true)),
+  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, `Export ${m.title}`), h('p', {}, 'Everything you need outside this app: what to buy, what to print and the code.')), get('everything.zip', 'Download everything', true)),
     h('section', { class: 'out' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, 'Shopping list'), h('p', { class: 'soft' }, `${items.length} items for ${money(c.total)} at sample prices${wires.length ? `, and ${wires.length} kinds of wire with measured lengths` : ''}.`)),
       h('div', { class: 'acts' }, get('shopping-list.csv', 'Download list'), wires.length ? get('wiring.csv', 'Download wire lengths') : null, h('a', { class: 'btn', href: '#/cart/' + S.id }, 'Change amounts or hand to an agent')))),
     h('section', { class: 'out' }, h('h2', {}, '3D printing'), !any ? h('p', { class: 'soft' }, 'This project has no printed parts.') : [
@@ -356,15 +393,16 @@ function exportPage() {
         return h('article', { class: 'card' }, canvas, h('div', {}, h('div', { class: 'between' }, h('h3', {}, `Print ${pl.n}`), h('span', { class: 'small soft' }, `${weight(Math.round(pl.grams))}, ${Math.round(pl.height)} mm high`)), h('p', { class: 'small soft' }, `${pl.kind === 'flexible' ? 'Flexible filament' : 'PETG or PLA'}. ${pl.supports ? 'Turn supports on.' : 'No supports expected.'}`), h('ul', { class: 'items' }, rows),
           h('div', { class: 'pair' }, h('a', { class: 'btn', href: file(`plate-${pl.n}.3mf`), download: '' }, '3MF'), h('a', { class: 'btn', href: file(`plate-${pl.n}.stl`), download: '' }, 'STL'))));
       })),
-      h('p', { class: 'small soft note-line' }, 'Open a file in the slicer that came with your printer and check it there before you print. Filament is an estimate with 15% infill and no supports. Print time and the final supports come from the slicer.')])));
+      h('p', { class: 'small soft note-line' }, 'Open a file in the slicer that came with your printer and check it there before you print. Filament is an estimate with 15% infill and no supports. Print time and the final supports come from the slicer.')]),
+    (S.data.code || []).length ? h('section', { class: 'out' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, 'Code'), h('p', { class: 'soft' }, S.data.code.map((x) => `${x.name.replace(/^\d+\.\s*/, '')} for the ${x.boardName}`).join(', ') + '.')), h('div', { class: 'acts' }, get('code.zip', 'Download code'), h('a', { class: 'btn', href: '#/code/' + S.id }, 'Upload to a board')))) : null));
   view.scrollTop = old; if (focus && $(focus)) $(focus).focus({ preventScroll: true });
 }
 
 // ---- routing and live updates
-const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: cartPage, export: exportPage };
+const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: cartPage, code: codePage, export: exportPage };
 function setData(d) {
   const last = S.data && S.data.id === d.id ? S.data : null, hadModel = !!(last && last.model);
-  if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; } // keep the last good model on screen
+  if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; d.code = last.code; } // keep the last good model on screen
   if (last && last.model && d.model && JSON.stringify(last.model.parts) !== JSON.stringify(d.model.parts)) ui.undo = []; // the agent changed the model, old moves no longer apply
   const simOld = last && last.model && JSON.stringify(last.model.simulate);
   S.data = d; if (d.model) loadScene(d.id, d.model);
@@ -372,7 +410,7 @@ function setData(d) {
   agentBar(); alertBar();
   if (!d.model) return;
   if (!hadModel) return draw();
-  if (S.page === 'build') { if (!bench && Bench.has('project:' + d.id)) draw(); else buildParts(); } else if (S.page === 'parts') partsList(); else if (S.page === 'export') exportPage(); else draw();
+  if (S.page === 'build') { if (!bench && Bench.has('project:' + d.id)) draw(); else buildParts(); } else if (S.page === 'parts') partsList(); else if (S.page === 'export') exportPage(); else if (S.page === 'code') codePage(); else draw();
 }
 function draw() {
   thumbs.forEach((t) => t.destroy()); thumbs = []; if (bench) { bench.destroy(); bench = null; }
@@ -386,12 +424,12 @@ async function route() {
   const [, page, id] = location.hash.split('/'), n = ++turn;
   ui.error = '';
   if (!PAGES[page] || !S.projects.some((p) => p.id === id)) { S.page = 'projects'; document.title = 'Vibe Hardware'; draw(); return; }
-  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], live: null, sim: null, hidden: new Set(), full: false });
+  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], live: null, sim: null, hidden: new Set(), full: false, prog: null, file: null });
   const d = await api('GET', 'projects/' + id); if (n !== turn) return;
   S.page = page; S.id = id; S.data = null; view.replaceChildren(); setData(d);
   if (!d.model) draw(); else document.title = d.model.title + ' · Vibe Hardware';
 }
-async function state() { const s = await api('GET', 'state'); S.projects = s.projects; S.catalog = s.catalog; S.cat = new Map(s.catalog.map((p) => [p.id, p])); S.agent = s.agent; S.printers = s.printers; S.printer = s.printer; }
+async function state() { const s = await api('GET', 'state'); S.projects = s.projects; S.catalog = s.catalog; S.cat = new Map(s.catalog.map((p) => [p.id, p])); S.agent = s.agent; S.printers = s.printers; S.printer = s.printer; S.computer = s.computer; }
 async function refresh(id) { if (id !== S.id || S.page === 'projects') { if (S.page === 'projects') { await state(); draw(); } return; } const d = await api('GET', 'projects/' + id); if (S.id === id && S.page !== 'projects') setData(d); }
 
 const oops = (e) => { ui.error = e.message; alertBar(); };
@@ -402,6 +440,7 @@ const live = new EventSource('/api/events');
 live.addEventListener('project', (e) => refresh(JSON.parse(e.data).id).catch(oops));
 live.addEventListener('projects', () => state().then(() => { if (S.page === 'projects') draw(); else { top(); buildParts(); } }).catch(oops));
 live.addEventListener('printer', (e) => { S.printer = JSON.parse(e.data); if (S.page === 'export') exportPage(); });
-live.addEventListener('agent', (e) => { S.agent = JSON.parse(e.data); agentBar(); });
+live.addEventListener('agent', (e) => { S.agent = JSON.parse(e.data); agentBar(); if (S.page === 'code' && S.data && S.data.model) codePage(); });
+live.addEventListener('computer', (e) => { S.computer = JSON.parse(e.data); if (S.page === 'code' && S.data && S.data.model) codePage(); });
 live.onerror = () => { S.offline = true; agentBar(); };
 live.onopen = () => { if (S.offline) { S.offline = false; state().then(() => { agentBar(); if (S.id) refresh(S.id); }).catch(oops); } };

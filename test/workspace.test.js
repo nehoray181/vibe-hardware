@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { Store, PKG, catalog } from '../src/store.js';
 import { checkModel, cartOf } from '../src/model.js';
 import { createServer } from '../src/server.js';
@@ -12,6 +12,7 @@ import { Bench } from '../web/bench3d.js';
 import { routeWires, wireList } from '../web/wires.js';
 import { plan, filament } from '../web/print.js';
 import { exportFile } from '../src/export.js';
+import { upload } from '../src/code.js';
 import { triangulate, area } from '../web/polygon.js';
 import { flight, results, pose, launchAt, powerBudget } from '../web/sim.js';
 
@@ -201,4 +202,45 @@ test('the page can set a printer and download every file', async () => {
   for (const f of ['plate-99.stl', '..%2Fmodel.json']) assert.equal((await fetch(`${base}/api/projects/plant-waterer/export/${f}`)).status, 404);
   const v = store.view('plant-waterer'); v.cart.rows[0].name = '=1+1, "x"'; assert.ok(exportFile(v, store.printer(), 'shopping-list.csv').body.includes(`"'=1+1, ""x""",`));
   assert.deepEqual(filament({ supplies: [{ name: 'PETG filament' }] }, { rigid: 5, flexible: 3 }).map((x) => x.listed), [true, false]);
+});
+
+// ---- code
+const compiler = ['clang++', 'g++'].find((c) => spawnSync(c, ['--version']).status === 0);
+test('the example programs follow their safety rules and have no C++ mistakes', { skip: !compiler && 'no C++ compiler here' }, () => {
+  const out = path.join(root, 'logic-test'); execFileSync(compiler, ['-std=c++17', '-Wall', '-Werror', path.join(PKG, 'test/logic.cpp'), '-o', out]); assert.equal(execFileSync(out).toString().trim(), 'ok'); fs.rmSync(out);
+  for (const f of ['ball-launcher/code/launcher/launcher.ino', 'ball-launcher/code/parts_test/parts_test.ino', 'plant-waterer/code/waterer/waterer.ino']) execFileSync(compiler, ['-std=c++17', '-Wall', '-Werror', '-fsyntax-only', '-I' + path.join(PKG, 'test/arduino'), '-include', 'Arduino.h', '-x', 'c++', path.join(PKG, 'examples', f)]);
+});
+test('pin numbers in the example code match the wiring', () => {
+  const want = { PIN_MOTOR_PWM: 'driver.RPWM', PIN_MOTOR_ENABLE: 'driver.R_EN + L_EN', PIN_SENSOR_SDA: 'tof.SDA', PIN_SENSOR_SCL: 'tof.SCL', PIN_SERVO: 'servo.Signal', PIN_THROW_BUTTON: 'button.1', PIN_AUTO_BUTTON: 'autoButton.1', PIN_BALL_SWITCH: 'ballSwitch.NO', PIN_SOIL: 'soil.AOUT', PIN_PUMP_PWM: 'driver.RPWM', PIN_PUMP_ENABLE: 'driver.R_EN + L_EN' };
+  for (const id of ['ball-launcher', 'plant-waterer']) { const v = store.view(id); for (const p of v.code) {
+    const pins = [...p.files.map((f) => f.text).join('\n').matchAll(/const int (PIN_\w+) = (\w+);/g)].filter((m) => m[1] !== 'PIN_LIGHT'); assert.ok(pins.length >= 3);
+    for (const [, name, n] of pins) assert.ok(v.model.wiring.some((w) => { const e = [w.from, w.to]; return e.includes(want[name]) && e.some((x) => x.startsWith(p.board + '.') && x.replace(/^\w+\.(GPIO|D)?/, '') === n); }), `${p.id} ${name} = ${n}`);
+  } }
+});
+test('missing code, wrong pins and bad settings are reported', () => {
+  const dir = path.join(root, 'plant-waterer/code/waterer'), f = path.join(dir, 'waterer.ino'), keep = fs.readFileSync(f, 'utf8');
+  fs.writeFileSync(f, keep.replace('PIN_PUMP_ENABLE = 8', 'PIN_PUMP_ENABLE = 7')); assert.match(store.model('plant-waterer').warnings.join(), /nano\.D8 is wired/);
+  fs.rmSync(f); const r = store.model('plant-waterer'); assert.ok(r.model); assert.match(r.warnings.join(), /waterer\.ino is missing/); assert.throws(() => store.job('plant-waterer', 'waterer'), /missing/); fs.writeFileSync(f, keep);
+  fs.symlinkSync('/etc/hosts', path.join(dir, 'x.txt')); assert.deepEqual(store.view('plant-waterer').code[0].files.map((x) => x.name), ['logic.h', 'waterer.ino']); fs.rmSync(path.join(dir, 'x.txt'));
+  const check = (c) => checkModel({ version: 1, title: 'T', parts: [{ id: 'b', name: 'B', source: 'bought', catalog: 'nano' }], code: [{ id: 'a', name: 'A', board: 'b', ...c }] }, catalog).errors.length;
+  assert.equal(check({}), 0); for (const bad of [{ id: '../a' }, { board: 'x' }, { fqbn: '--x' }, { libraries: ['--git-url'] }, { before: 'no' }]) assert.equal(check(bad), 1, JSON.stringify(bad));
+});
+test('Upload on the page reaches the waiting agent once', async () => {
+  const url = '/api/projects/ball-launcher/uploads'; assert.equal((await call('POST', url, { program: '../x' }))[0], 400);
+  assert.equal((await call('POST', url, { program: 'launcher' }))[1].workspace.uploads.launcher.status, 'sent'); await call('POST', url, { program: 'launcher' });
+  assert.deepEqual(store.claim('ball-launcher').uploads, [{ program: 'launcher', run: 'upload ball-launcher launcher' }]); assert.equal(store.claim('ball-launcher'), null);
+  store.setUpload('ball-launcher', 'launcher', 'done', { where: '/dev/x', log: 'ok' }); assert.equal(store.workspace('ball-launcher').uploads.launcher.status, 'done');
+  assert.deepEqual((await call('DELETE', url + '/launcher', {}))[1].workspace.uploads, {});
+  assert.equal((await call('PUT', '/api/host', { host: '-oProxyCommand=x@y' }))[0], 400); assert.equal((await call('PUT', '/api/host', { host: 'pi@rover.local' }))[1].host, 'pi@rover.local'); assert.equal(store.printer().id, 'custom', 'other settings are kept');
+  const r = await fetch(base + '/api/projects/ball-launcher/export/code.zip'), b = Buffer.from(await r.arrayBuffer()); assert.ok(b.includes('code/launcher/logic.h')); assert.equal((await call('GET', '/api/projects/camera-rover/export/code.zip'))[0], 404);
+});
+test('upload compiles first, uses one known port and installs only when told to', async () => {
+  const job = store.job('ball-launcher', 'launcher'), one = { arduino: true, ssh: true, ports: ['/dev/cu.usb1'] };
+  const go = async (o, installed, fail) => { const ran = []; const exec = async (c, a) => { ran.push([c, ...a].join(' ')); const list = a[1] === 'list'; return { code: a[0] === fail ? 1 : 0, out: list ? JSON.stringify(installed ? { platforms: [{ id: 'esp32:esp32' }], installed_libraries: [{ library: { name: 'VL53L1X' } }] } : {}) : '', err: a[0] === fail ? 'Wrong boot mode detected' : '' }; }; let e = null; try { await upload(o.job || job, { exec, tools: one, ...o }); } catch (x) { e = x.message; } return [e, ran]; };
+  let [e, ran] = await go({}, true); assert.equal(e, null); assert.deepEqual(ran.slice(2).map((s) => s.split(' ').slice(0, 4).join(' ')), ['arduino-cli compile --fqbn esp32:esp32:esp32', 'arduino-cli upload --port /dev/cu.usb1']);
+  [e, ran] = await go({}, false); assert.match(e, /2\.2 GB.*VL53L1X.*--setup/); assert.equal(ran.length, 2); [e, ran] = await go({ setup: true }, false); assert.equal(e, null); assert.ok(ran.some((s) => s.includes('core install esp32:esp32')) && ran.some((s) => s.endsWith('lib install VL53L1X@1.3.1')));
+  for (const [o, re] of [[{ tools: { ...one, ports: [] } }, /No board found/], [{ tools: { ...one, ports: ['a', 'b'] } }, /More than one/], [{ port: '/dev/other' }, /No board on/], [{ tools: { ...one, arduino: false } }, /not installed/]]) { [e, ran] = await go(o, true); assert.match(e, re); assert.ok(!ran.some((s) => / (compile|upload) /.test(s))); }
+  [e, ran] = await go({}, true, 'compile'); assert.match(e, /Compiling failed/); assert.ok(!ran.some((s) => s.includes(' upload ')), 'never uploads after a failed build'); [e] = await go({}, true, 'upload'); assert.match(e, /BOOT button/);
+  [e, ran] = await go({ build: true, tools: { ...one, ports: [] } }, true); assert.equal(e, null); assert.ok(!ran.some((s) => s.includes(' upload ')));
+  const pi = { project: 'rover', program: { id: 'drive' }, board: { upload: 'ssh' }, dir: job.dir, host: 'pi@rover.local' }; [e, ran] = await go({ job: pi }, true); assert.equal(e, null); assert.deepEqual(ran.map((s) => s.split(' ')[0]), ['ssh', 'scp', 'ssh']); assert.ok(ran.every((s) => s.includes('BatchMode=yes'))); [e] = await go({ job: { ...pi, host: '' } }, true); assert.match(e, /address/);
 });

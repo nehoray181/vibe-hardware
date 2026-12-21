@@ -70,6 +70,25 @@ The Export tab prints every part with `"source": "printed"`:
 
 Every wire is drawn in 3D and measured from pin to pin, along surfaces and around parts. Start `wire` with the gauge and colour, such as `20 AWG red`, so the shopping list can add up the lengths. `M+ / M-` counts as two wires; `"count": 3` sets another number. Give your own parts `"pins": { "+": [x, y, z] }` in the part's own frame, or the length is measured from the middle of the part.
 
+## Code
+
+One entry per program. A board can have several, such as a parts test and the real program.
+
+```json
+"code": [{
+  "id": "fan", "name": "Fan control", "board": "brain",
+  "about": "Turns the fan on when it is warm.",
+  "libraries": ["OneWire@2.3.8"],
+  "before": ["Disconnect the power supply. USB powers the board during the upload."],
+  "after": ["Connect the power supply. The fan must stay off until it is warm."]
+}]
+```
+
+- `id` uses a-z, 0-9 and `_`. The files are in `code/<id>/` next to `model.json`. The main file is `<id>.ino`, or `main.py` for a Raspberry Pi.
+- `board` is the id of the part it runs on. For a board that is not in the catalog, or another version of it, set `fqbn`, the board name that `arduino-cli board listall` prints. The catalog's Arduino Uno R4 is the Minima; for the WiFi one use `arduino:renesas_uno:unor4wifi`. For another small Linux computer set `"upload": "ssh"`.
+- `libraries` are Arduino Library Manager names with a version. Leave it out when the board's own functions are enough.
+- `before` and `after` are the steps shown next to the Upload button.
+
 ## Simulation
 
 `simulate` adds a panel with a wheel speed slider, a Play button and calculated results. Use only the blocks you need.

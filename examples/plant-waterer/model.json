@@ -70,6 +70,10 @@
     {"from":"jack.-","to":"nano.GND","kind":"ground","wire":"22 AWG black"},
     {"from":"jack.-","to":"driver.B-","kind":"ground","wire":"20 AWG black"},
     {"from":"nano.GND","to":"driver.GND","kind":"ground","wire":"24 AWG black"},
+    {"from":"nano.GND","to":"driver.LPWM","kind":"ground","wire":"24 AWG black, keeps the unused direction off"},
     {"from":"nano.GND","to":"soil.GND","kind":"ground","wire":"24 AWG black"}
+  ],
+  "code": [
+    {"id": "waterer", "name": "Waterer", "board": "nano", "about": "Gives a short dose of water when the soil is dry, then waits. Stops after four doses that do not help.", "before": ["Unplug the 12 V adapter. The USB cable powers the board during the upload."], "after": ["Open the Serial Monitor at 9600. Note the number in dry soil and in wet soil, and set DRY_ABOVE between them.", "Unplug USB, put the hose in a cup and connect the adapter for a first test."]}
   ]
 }

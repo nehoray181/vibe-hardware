@@ -7,6 +7,7 @@ import { Store, UserError, PKG, catalog, catalogList } from '../src/store.js';
 import { createServer } from '../src/server.js';
 import { cartOf } from '../src/model.js';
 import { exportFile, printPlan } from '../src/export.js';
+import { machine, upload } from '../src/code.js';
 import { filament } from '../web/print.js';
 import { report } from '../web/sim.js';
 import { routeWires, wireList } from '../web/wires.js';
@@ -19,7 +20,7 @@ const HELP = `Vibe Hardware: a local 3D workspace you share with your agent.
 
 For the agent:
   vibe-hardware list                    Projects and open notes
-  vibe-hardware wait [project]          Block until the person presses Send, then print it as JSON
+  vibe-hardware wait [project]          Block until the person presses Send or Upload, then print it as JSON
   vibe-hardware notes <project>         Every note as JSON
   vibe-hardware reply <project> <note> "<text>" [--open]
                                         Answer a note and mark it done (--open keeps it open)
@@ -29,13 +30,17 @@ For the agent:
   vibe-hardware wires <project>         Length of every wire and how much to buy
   vibe-hardware print <project>         How many prints on the person's printer, and what is on each
   vibe-hardware export <project> [file] Write everything.zip, or one file such as plate-1.3mf, here
+  vibe-hardware boards                  Connected boards and upload tools on this computer
+  vibe-hardware upload <project> <program> [--port P] [--build] [--setup]
+                                        Compile a program and put it on its board (--build only
+                                        compiles, --setup installs what is missing: ask first)
   vibe-hardware parts [--max 20] [--min 0] [--type Motion] [--search servo]
   vibe-hardware cart <project>          The shopping list as JSON
 
 Projects live in ./hardware. Use --dir to pick another folder.`;
 
 let parsed;
-try { parsed = parseArgs({ allowPositionals: true, options: { dir: { type: 'string', default: 'hardware' }, port: { type: 'string', default: '4242' }, open: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, max: { type: 'string' }, min: { type: 'string' }, type: { type: 'string' }, search: { type: 'string' }, timeout: { type: 'string' } } }); }
+try { parsed = parseArgs({ allowPositionals: true, options: { dir: { type: 'string', default: 'hardware' }, port: { type: 'string' }, open: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, max: { type: 'string' }, min: { type: 'string' }, type: { type: 'string' }, search: { type: 'string' }, timeout: { type: 'string' }, build: { type: 'boolean' }, setup: { type: 'boolean' } } }); }
 catch (e) { console.error(`${e.message}\nRun with --help to see the options`); process.exit(1); }
 const { values: o, positionals: [cmd, ...args] } = parsed;
 const store = new Store(o.dir), print = (v) => console.log(JSON.stringify(v, null, 2));
@@ -61,7 +66,7 @@ const commands = {
   },
   async serve() {
     fs.mkdirSync(store.root, { recursive: true });
-    const server = createServer(store), port = number(o.port, '--port');
+    const server = createServer(store), port = number(o.port ?? 4242, '--port');
     await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? new UserError(`Port ${port} is in use. Try --port ${port + 1}`) : e)); server.listen(port, '127.0.0.1', ok); });
     console.log(`Vibe Hardware is open at http://localhost:${server.address().port}\nProjects: ${store.root}`);
     if (!store.ids().length) console.log('No projects yet. Run "init" for examples, or "new".');
@@ -101,6 +106,13 @@ const commands = {
     const v = store.view((store.need(need(args[0], 'project')), args[0])), name = args[1] || 'everything.zip'; if (!v.model) throw new UserError(v.errors[0]);
     const f = exportFile(v, store.printer(), name); if (!f) throw new UserError(`No file "${name}". Try everything.zip, shopping-list.csv, wiring.csv, plate-1.3mf or plate-1.stl`);
     const to = `${args[0]}-${name}`; fs.writeFileSync(to, f.body); console.log(to);
+  },
+  boards() { print({ ...machine(), raspberryPi: store.host() || null, portsAre: 'null means this system cannot tell without arduino-cli' }); },
+  async upload() {
+    const id = need(args[0], 'project'), program = need(args[1], 'program id'), job = store.job(id, program), mark = (...a) => { if (!o.build) store.setUpload(id, program, ...a); };
+    mark('working');
+    try { const r = await upload(job, { port: o.port, build: o.build, setup: o.setup, say: (t) => process.stderr.write(t) }); mark('done', { where: r.where, log: r.log.slice(-3000) }); print({ ok: true, ...r }); }
+    catch (e) { mark('failed', { log: e instanceof UserError ? e.message : 'The upload stopped unexpectedly' }); throw e; }
   },
   parts() {
     const w = (o.search || '').toLowerCase(), lo = o.min ? number(o.min, '--min') : 0, hi = o.max ? number(o.max, '--max') : Infinity;

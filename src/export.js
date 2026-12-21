@@ -56,12 +56,15 @@ export function wiringCsv(v) {
   return csv([['From', 'To', 'Carries', 'Volts', 'Wire', 'Cut to, cm', 'Conductors'], ...routes(v).map((r) => { const w = v.model.wiring[r.i]; return [w.from, w.to, w.kind, w.volts ?? null, w.wire || '', Math.round(r.cut / 10), r.count]; })]);
 }
 const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'piece';
+const steps = (c) => [...(c.before || []).map((s) => `  Before the upload: ${s}`), ...(c.after || []).map((s) => `  After the upload: ${s}`)];
+const codeFiles = (v) => v.code.flatMap((c) => c.files.map((f) => [`code/${c.id}/${f.name}`, f.text]));
 function sheet(v, p, setup) {
   const needs = filament(v.model, p.grams), line = (pl) => [`Print ${pl.n}: print/plate-${pl.n}.3mf`, `  Filament: ${pl.kind === 'flexible' ? 'flexible (TPU)' : 'PETG or PLA'}, about ${Math.round(pl.grams)} g. Height ${Math.round(pl.height)} mm. ${pl.supports ? 'Turn supports on.' : 'No supports expected.'}`, ...pl.items.map((i) => `  - ${i.name}, ${i.size.map(Math.round).join(' x ')} mm${i.supports ? ', needs supports' : ''}`)].join('\r\n');
   return [v.model.title, '', `Prints: ${p.plates.length}, for ${setup.name} (${setup.bed.join(' x ')} mm)`, ...needs.map((f) => `${f.name}: about ${f.grams} g${f.listed ? '' : ', NOT in your shopping list'}`), '',
     ...p.plates.map(line), ...(p.tooBig.length ? ['', 'Too big for this printer and not in the files:', ...p.tooBig.map((t) => `  - ${t.name}, ${t.size.join(' x ')} mm`)] : []),
     ...(p.cut.length ? ['', 'Pieces named "section" were cut flat to fit the bed. Glue the flat faces together.'] : []),
-    '', 'Files', '  shopping-list.csv   what to buy', '  wiring.csv          every wire and the length to cut', '  print/              one 3MF per print, ready to open in your slicer', '  pieces/             every piece as its own STL, to arrange yourself', '',
+    '', 'Files', '  shopping-list.csv   what to buy', '  wiring.csv          every wire and the length to cut', '  print/              one 3MF per print, ready to open in your slicer', '  pieces/             every piece as its own STL, to arrange yourself', ...(v.code.length ? ['  code/               the programs for the boards'] : []), '',
+    ...v.code.flatMap((c) => [`Code: ${c.name}, for the ${c.boardName}`, ...(c.libraries || []).map((l) => `  Library: ${l}`), ...steps(c), '']),
     'Before you print', '  Look at each plate in your slicer first. Layer settings, supports and print time come from there.', '  Measure the bought parts before you print what holds them. Small details in the catalog are estimates.', ''].join('\r\n');
 }
 
@@ -69,14 +72,15 @@ let last = { key: '', plan: null };
 export function printPlan(v, setup) {
   const key = JSON.stringify([v.model.parts, setup]); if (last.key !== key) last = { key, plan: plan(v.model, setup) }; return last.plan;
 }
-// One file by its name, or null. Names: everything.zip, shopping-list.csv, wiring.csv, plate-1.3mf, plate-1.stl
+// One file by its name, or null. Names: everything.zip, code.zip, shopping-list.csv, wiring.csv, plate-1.3mf, plate-1.stl
 export function exportFile(v, setup, name) {
   if (name === 'wiring.csv') return { type: 'text/csv; charset=utf-8', body: wiringCsv(v) };
+  if (name === 'code.zip') return codeFiles(v).length ? { type: 'application/zip', body: zip(codeFiles(v)) } : null;
   const p = printPlan(v, setup), m = /^plate-(\d+)\.(3mf|stl)$/.exec(name);
   if (name === 'shopping-list.csv') return { type: 'text/csv; charset=utf-8', body: shoppingCsv(v, p) };
   if (m) { const pl = p.plates[m[1] - 1]; if (!pl) return null; return m[2] === 'stl' ? { type: 'model/stl', body: stl(pl.items.flatMap((i) => i.shells)) } : { type: 'model/3mf', body: threemf(pl.items, `${v.model.title}, print ${pl.n}`) }; }
   if (name !== 'everything.zip') return null;
   const used = new Set(), own = (s) => { let n = slug(s), k = 1; while (used.has(n)) n = `${slug(s)}-${++k}`; used.add(n); return n; };
-  return { type: 'application/zip', body: zip([['READ ME.txt', '\ufeff' + sheet(v, p, setup)], ['shopping-list.csv', shoppingCsv(v, p)], ['wiring.csv', wiringCsv(v)],
+  return { type: 'application/zip', body: zip([['READ ME.txt', '\ufeff' + sheet(v, p, setup)], ['shopping-list.csv', shoppingCsv(v, p)], ['wiring.csv', wiringCsv(v)], ...codeFiles(v),
     ...p.plates.map((pl) => [`print/plate-${pl.n}.3mf`, threemf(pl.items, `${v.model.title}, print ${pl.n}`)]), ...p.plates.flatMap((pl) => pl.items.map((i) => [`pieces/${own(i.name)}.stl`, stl(i.shells)]))]) };
 }

@@ -4,7 +4,9 @@ A local 3D workspace for building physical things with an AI agent.
 
 You say what you want. Your agent models it, picks parts within your budget and plans the wiring. You look at it in 3D, drag parts around and pin notes to exact spots. The agent gets the notes and changes the model while you watch.
 
-**Early version.** The 3D workspace, notes, parts, wiring list, simulation, cart and export work. PCB layout and firmware do not exist yet, so a finished build still needs its own code.
+![Turning the ball launcher in 3D and opening the exploded view](docs/images/explore.gif)
+
+**Early version.** The 3D workspace, notes, parts, wiring list, simulation, cart, code and export work. PCB layout does not exist yet. The launcher programs compile for the ESP32, but no program or upload has been tried on a real board yet.
 
 ## Start
 
@@ -24,6 +26,42 @@ Open http://localhost:4242. `init` adds three example projects to `hardware/` an
 
 An agent that does not read `.claude/skills/` can be pointed at [SKILL.md](skills/vibe-hardware/SKILL.md). It only needs to edit files and run commands.
 
+## How it works
+
+### 1. Say what you want
+
+The agent models the device, picks parts and plans the wiring. `init` gives you three examples to look at first.
+
+![The projects page with a ball launcher, a camera rover and a plant waterer](docs/images/projects.png)
+
+### 2. Point at what should change
+
+Click the exact spot, write a note and press Send. The agent changes the model and answers. (The agent's answer in this recording is scripted.)
+
+![Pinning a note to a cover, sending it, and the cover turning orange](docs/images/notes.gif)
+
+### 3. See it work before you build it
+
+Hide the covers and play the simulation. Here one ball rolls down the ramp and through the flywheels.
+
+![Simulated shot with the covers hidden](docs/images/simulate.gif)
+
+### 4. Check the parts, cables and cost
+
+| Parts | Wiring | Cart |
+|---|---|---|
+| ![Parts catalog with 3D models and sample prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with the budget and a message for a shopping agent](docs/images/cart.png) |
+
+### 5. Put the code on the board
+
+![Code tab with the launcher program and the upload steps](docs/images/code.png)
+
+### 6. Export and build
+
+Choose your printer. The app arranges the parts on its bed and gives you the files.
+
+![Export page with nine prints arranged for a Bambu Lab A1](docs/images/export.png)
+
 ## How notes reach the agent
 
 1. The agent runs `vibe-hardware wait` in the background.
@@ -41,9 +79,22 @@ The Export tab gives you everything you need outside the app. No agent is involv
 - **Shopping list:** a CSV with parts, amounts and metres of wire per gauge, plus a list with the length of every wire.
 - **3D printing:** choose your printer or type a bed size. The app turns each piece to its best side, arranges the pieces on the bed and shows how many prints it takes. Each print downloads as 3MF or STL.
 - Pieces larger than the bed are cut into flat sections to glue, unless you turn that off. Rubber parts go on their own prints for flexible filament.
+- **Code:** every program as files.
 - **Download everything** puts all of it in one zip.
 
 The number of prints comes from a fast packing method, so your slicer may fit a little more. Always check a plate in the slicer before you print.
+
+## Code
+
+The Code tab holds the programs for every board in the project: ESP32, Arduino or Raspberry Pi. They are normal files in `hardware/<id>/code/`, so you can also open them in any editor.
+
+1. Connect the board with a USB data cable. For a Raspberry Pi, enter its network address instead.
+2. Follow the short steps next to the code and press Upload.
+3. Your agent compiles the program, puts it on the board, and the result shows in the tab.
+
+ESP32 and Arduino need [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). ESP32 support is a download of about 2.2 GB and takes about 7 GB on disk. The agent asks before it installs anything. A Raspberry Pi needs SSH turned on and your SSH key on it; the app never asks for a password.
+
+The launcher and the plant waterer come with programs. The camera rover does not have one yet.
 
 ## Files
 
@@ -51,7 +102,8 @@ The number of prints comes from a fast packing method, so your slicer may fit a 
 |---|---|
 | `hardware/<id>/model.json` | The agent: parts, shapes, wiring ([format](skills/vibe-hardware/model-format.md)) |
 | `hardware/<id>/workspace.json` | The workspace: your notes, moves and cart changes |
-| `hardware/settings.json` | The workspace: your printer |
+| `hardware/<id>/code/` | The agent, or you: the programs |
+| `hardware/settings.json` | The workspace: your printer and the address of your Raspberry Pi |
 
 ## Good to know
 
@@ -67,7 +119,8 @@ The number of prints comes from a fast packing method, so your slicer may fit a 
 - Wiring diagram, next to the list
 - PCB layout with order files for a board house
 - Cart links that open without the app
-- Firmware skill
+- Program for the camera rover
+- Live readings from a connected board
 
 ## Development
 
