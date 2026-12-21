@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkModel, cartOf } from './model.js';
 import { UserError } from './error.js';
-import { boardOf, checkCode, readFiles, HOST } from './code.js';
+import { boardOf, checkCode, checkFiles, readFiles, HOST } from './code.js';
 
 export const PKG = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
@@ -106,6 +106,35 @@ export class Store {
     fs.mkdirSync(dir, { recursive: true });
     writeJson(path.join(dir, 'model.json'), { version: 1, title, summary: '', budget: 100, supplies: [], parts: [{ id: 'base', name: 'Base plate', source: 'printed', shapes: [{ shape: 'box', size: [150, 5, 100], at: [0, 2.5, 0], color: '#474d58' }] }], wiring: [] });
     return dir;
+  }
+  // A free id and title. A second project with the same name gets a number.
+  free(title) {
+    const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50).replace(/-$/, '') || 'project', titles = new Set(this.ids().map((id) => (this.model(id).model || {}).title));
+    for (let n = 1; ; n++) { const id = n > 1 ? `${slug}-${n}` : slug, name = n > 1 ? `${title} ${n}` : title; if (!fs.existsSync(this.dir(id)) && !titles.has(name)) return { id, title: name }; }
+  }
+  start(title) {
+    if (typeof title !== 'string' || !title.trim() || title.length > 80) throw new UserError('A project needs a name of 1 to 80 characters');
+    const f = this.free(title.trim()); this.create(f.id, f.title); return f.id;
+  }
+  // Add a project from a project file or a saved version. The file may come from someone else, so everything in it is checked,
+  // and its open notes come in as drafts: an agent only gets what the person here sends.
+  add(p) {
+    if (!p || p.format !== 'vibe-hardware-project' || p.version !== 1) throw new UserError('This is not a Vibe Hardware project file');
+    const { errors } = checkModel(p.model, catalog); if (errors.length) throw new UserError(`The project file has a problem. ${errors[0]}`);
+    const w = p.workspace && typeof p.workspace === 'object' ? p.workspace : {}, parts = new Set(p.model.parts.map((x) => x.id)), programs = new Set((p.model.code || []).map((c) => c.id)), code = Array.isArray(p.code) ? p.code : [];
+    if (code.some((c, i) => !c || !programs.has(c.id) || code.findIndex((x) => x.id === c.id) !== i || !checkFiles(c.files))) throw new UserError('The project file has code files that cannot be opened');
+    const vec = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Math.abs(n) < 1e5), text = (v) => typeof v === 'string' && v.trim() && v.length <= 4000, entries = (v) => v && typeof v === 'object' ? Object.entries(v) : [];
+    const notes = (Array.isArray(w.notes) ? w.notes : []).filter((n) => n && text(n.text)).slice(0, 1000).map((n) => ({ id: randomBytes(3).toString('hex'), part: parts.has(n.part) ? n.part : null, point: parts.has(n.part) && vec(n.point) ? n.point : null, text: n.text, status: ['answered', 'done'].includes(n.status) ? n.status : 'draft', createdAt: new Date().toISOString(), ...(typeof n.reply === 'string' ? { reply: n.reply.slice(0, 20000) } : {}) }));
+    const moves = Object.fromEntries(entries(w.moves).filter(([k, m]) => parts.has(k) && m && vec(m.by)).map(([k, m]) => [k, { by: m.by, status: 'draft' }]));
+    const cart = Object.fromEntries(entries(w.cart).filter(([k, n]) => /^[\w-]{1,80}$/.test(k) && k !== '__proto__' && Number.isInteger(n) && n >= 0 && n < 1000));
+    const f = this.free(p.model.title.trim()), tmp = path.join(this.root, `.new-${randomBytes(4).toString('hex')}`);
+    try { // built aside and moved in at the end, so a half-written project never shows
+      fs.mkdirSync(tmp, { recursive: true });
+      for (const c of code) for (const x of c.files) { const to = path.join(tmp, 'code', c.id, x.name); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x.text); }
+      writeJson(path.join(tmp, 'workspace.json'), { version: 1, notes, moves, cart, uploads: {} }); writeJson(path.join(tmp, 'model.json'), { ...p.model, title: f.title });
+      fs.renameSync(tmp, this.dir(f.id));
+    } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
+    return f.id;
   }
   view(id) {
     const { model, errors, warnings } = this.model(id), workspace = this.workspace(id);

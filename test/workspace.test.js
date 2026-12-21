@@ -244,3 +244,27 @@ test('upload compiles first, uses one known port and installs only when told to'
   [e, ran] = await go({ build: true, tools: { ...one, ports: [] } }, true); assert.equal(e, null); assert.ok(!ran.some((s) => s.includes(' upload ')));
   const pi = { project: 'rover', program: { id: 'drive' }, board: { upload: 'ssh' }, dir: job.dir, host: 'pi@rover.local' }; [e, ran] = await go({ job: pi }, true); assert.equal(e, null); assert.deepEqual(ran.map((s) => s.split(' ')[0]), ['ssh', 'scp', 'ssh']); assert.ok(ran.every((s) => s.includes('BatchMode=yes'))); [e] = await go({ job: { ...pi, host: '' } }, true); assert.match(e, /address/);
 });
+
+test('a project file opens as a new project and never overwrites one', async () => {
+  const { pack } = await import('../web/saved.js');
+  store.addNote('ball-launcher', { text: 'Make it blue', part: 'esp32' }); store.move('ball-launcher', 'esp32', [5, 0, 0]); store.setQty('ball-launcher', 'supply-0', 3); store.send('ball-launcher');
+  const from = store.view('ball-launcher'), file = JSON.parse(JSON.stringify(pack(from)));
+  assert.ok(!JSON.stringify(file).includes(root), 'no folder paths of this computer');
+  const [status, { id }] = await call('POST', '/api/projects', { project: file }); assert.equal(status, 201); assert.notEqual(id, 'ball-launcher');
+  const to = store.view(id);
+  assert.deepEqual([to.errors, to.model.parts, to.model.title], [[], from.model.parts, from.model.title + ' 2']);
+  assert.deepEqual(to.code.map((c) => c.files), from.code.map((c) => c.files));
+  assert.ok(to.code.length && to.code[0].files.length); assert.equal(to.workspace.cart['supply-0'], 3); assert.deepEqual(to.workspace.moves.esp32, { by: [5, 0, 0], status: 'draft' });
+  assert.ok(to.workspace.notes.some((n) => n.text === 'Make it blue' && n.status === 'draft')); assert.equal(store.claim(id), null, 'an opened file sends nothing to the agent');
+  assert.deepEqual(store.view('ball-launcher').model, from.model);
+  const [, made] = await call('POST', '/api/projects', { title: 'מנורה' }); assert.equal(store.view(made.id).model.title, 'מנורה');
+  assert.equal((await call('POST', '/api/projects', { title: ' ' }))[0], 400);
+});
+
+test('a bad project file writes nothing', async () => {
+  const { pack } = await import('../web/saved.js'), good = JSON.parse(JSON.stringify(pack(store.view('ball-launcher')))), before = fs.readdirSync(root).sort(), prog = good.code[0].id;
+  const bad = [{}, { ...good, format: 'x' }, { ...good, model: { version: 1, title: 'x', parts: [{}] } }, { ...good, code: [{ id: '../../x', files: [] }] }, { ...good, code: [null] },
+    ...['../../evil.ino', '/tmp/evil.ino', 'a/../../evil.ino', '.hidden.ino', 'run.exe', 'a\\..\\b.ino', 'a/b/c/d/e.ino'].map((name) => ({ ...good, code: [{ id: prog, files: [{ name, text: '' }] }] }))];
+  for (const project of bad) assert.equal((await call('POST', '/api/projects', { project }))[0], 400, JSON.stringify(project.code || project).slice(0, 80));
+  assert.deepEqual(fs.readdirSync(root).sort(), before);
+});

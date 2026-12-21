@@ -26,6 +26,13 @@ export function readFiles(dir) {
   walk('', 0); return { files: out, skipped };
 }
 
+// The same rules for files that come from a project file: a plain name inside the program's folder.
+export function checkFiles(files) {
+  if (!Array.isArray(files) || files.length > MOST) return false;
+  const seen = new Set();
+  return files.every((f) => f && typeof f.name === 'string' && typeof f.text === 'string' && f.name.length < 200 && TEXT.test(f.name) && f.name.split('/').length <= 4 && f.name.split('/').every((s) => /^[\p{L}\p{N}_][\p{L}\p{N}_ .-]*$/u.test(s)) && Buffer.byteLength(f.text) <= BIG && !seen.has(f.name.toLowerCase()) && seen.add(f.name.toLowerCase()));
+}
+
 // Problems between the model, the wiring and the code on disk.
 export function checkCode(model, catalog, read) {
   const errors = [], warnings = [], text = new Map();

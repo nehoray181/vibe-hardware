@@ -32,10 +32,10 @@ export function createServer(store) {
 
   const list = () => store.ids().map((id) => { const { model, errors } = store.model(id), w = store.workspace(id); return { id, title: model ? model.title : id, summary: model ? model.summary || '' : '', parts: model ? model.parts.length : 0, open: w.notes.filter((n) => n.status !== 'done').length, broken: errors.length > 0 }; });
 
-  async function body(req) {
+  async function body(req, most = 1e5) {
     if (!/^application\/json\b/.test(req.headers['content-type'] || '')) throw Object.assign(new UserError('Send JSON'), { status: 415 });
     let s = ''; req.setEncoding('utf8');
-    for await (const c of req) { s += c; if (s.length > 1e5) throw Object.assign(new UserError('Too large'), { status: 413 }); }
+    for await (const c of req) { s += c; if (s.length > most) throw Object.assign(new UserError('Too large'), { status: 413 }); }
     try { const v = JSON.parse(s || '{}'); if (v && typeof v === 'object') return v; } catch { /* below */ }
     throw new UserError('Not valid JSON');
   }
@@ -50,6 +50,7 @@ export function createServer(store) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('retry: 1000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
+    if (m === 'POST' && a === 'projects' && !id) { const b = await body(req, 2e7); return json({ id: b.project ? store.add(b.project) : store.start(b.title) }, 201); }
     if (a !== 'projects' || !PROJECT_ID.test(id || '') || !store.ids().includes(id)) return json({ error: 'Not found' }, 404);
     if (m === 'GET' && !what) return json(store.view(id));
     if (m === 'GET' && what === 'export') {

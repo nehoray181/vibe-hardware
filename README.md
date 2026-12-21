@@ -96,6 +96,14 @@ ESP32 and Arduino need [arduino-cli](https://arduino.github.io/arduino-cli/lates
 
 The launcher and the plant waterer come with programs. The camera rover does not have one yet.
 
+## Save and share a project
+
+Your project is always on disk in `hardware/`. The File menu adds three things on top of that:
+
+- **Save in this browser** (Cmd or Ctrl with S) keeps a version you can go back to. The Projects page lists them. They stay in this browser on this computer, and clearing the browser data deletes them.
+- **Download project file** puts the model, notes and code in one `.vibe.json` file you can keep or send to someone.
+- **Open project file** checks the file and adds it as a new project. It never overwrites one, and notes from the file reach your agent only after you press Send.
+
 ## Files
 
 | File | Who writes it |

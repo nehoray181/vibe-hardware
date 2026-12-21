@@ -2,6 +2,8 @@ import { Bench } from '/bench3d.js';
 import { results, pose, launchAt, duration, flightPoint, powerBudget } from '/sim.js';
 import { routeWires, wireList } from '/wires.js';
 import { plan, filament } from '/print.js';
+import { menuBar } from '/menu.js';
+import { saves, save, forget, pack } from '/saved.js';
 
 // ---- small helpers. Text always goes in as text, never as markup.
 function h(tag, props = {}, ...kids) {
@@ -23,7 +25,7 @@ const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
 const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), full: false, prog: null, file: null, host: null };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), full: false, prog: null, file: null, host: null };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -123,8 +125,12 @@ function buildPage() {
 }
 async function setMove(part, by, undoing) {
   const from = moveOf(part).slice(); if (from.every((v, i) => v === by[i])) return;
-  if (await change('PUT', 'moves', { part, by }) && !undoing) { ui.undo.push({ part, by: from }); buildParts(); }
+  if (await change('PUT', 'moves', { part, by }) && !undoing) { ui.undo.push({ part, by: from }); ui.redo = []; buildParts(); }
 }
+function stepBack(from, to) { const u = from.pop(); if (u && partOf(u.part)) { to.push({ part: u.part, by: moveOf(u.part).slice() }); setMove(u.part, u.by, true); } buildParts(); }
+const undo = () => stepBack(ui.undo, ui.redo), redo = () => stepBack(ui.redo, ui.undo);
+const CAMS = [['Iso', 34, 22], ['Front', 90, 0], ['Side', 0, 0], ['Top', 0, 85]], look = ([, y, p]) => { bench.yaw = y; bench.pitch = p; bench.zoom = 1; bench.draw(); };
+const flip = (k) => { ui[k] = !ui[k]; buildParts(); }, useTool = (k) => { ui.tool = k; buildParts(); };
 async function addNote(e) {
   e.preventDefault(); const t = $('text'), text = t.value.trim(); if (!text) { t.focus(); return; }
   if (await change('POST', 'notes', { text, part: ui.sel, point: ui.point })) { t.value = ''; ui.point = null; }
@@ -144,12 +150,11 @@ function buildParts() {
     ...(ui.hidden.size ? [h('button', { class: 'btn wide', id: 'showall', onclick: () => { ui.hidden.clear(); buildParts(); } }, `Show ${ui.hidden.size} hidden`)] : []));
 
   const btn = (id, name, on, fn, off) => h('button', { id, 'aria-pressed': on === null ? null : String(on), disabled: off, onclick: fn }, name);
-  const cam = (n, y, p) => btn('cam-' + n, n, null, () => { bench.yaw = y; bench.pitch = p; bench.zoom = 1; bench.draw(); }, !bench);
   $('bars').replaceChildren(
-    h('div', { class: 'bar', role: 'group', 'aria-label': 'Tool' }, [['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, n]) => btn('tool-' + k, n, ui.tool === k, () => { ui.tool = k; buildParts(); }))),
-    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => { ui.exploded = !ui.exploded; buildParts(); }), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => { ui.cables = !ui.cables; buildParts(); }) : null,
-      btn('undo', 'Undo move', null, () => { const u = ui.undo.pop(); if (u && partOf(u.part)) setMove(u.part, u.by, true); buildParts(); }, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', !!ui.sim, () => { if (ui.sim) closeSim(); else openSim(); }) : null),
-    h('div', { class: 'bar', role: 'group', 'aria-label': 'Camera' }, cam('Iso', 34, 22), cam('Front', 90, 0), cam('Side', 0, 0), cam('Top', 0, 85), bench ? btn('full', ui.full ? 'Close full view' : 'Full view', ui.full, () => full(!ui.full)) : null, ui.full && bench ? btn('photo', 'Save picture', null, photo) : null));
+    h('div', { class: 'bar', role: 'group', 'aria-label': 'Tool' }, [['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, n]) => btn('tool-' + k, n, ui.tool === k, () => useTool(k)))),
+    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => flip('exploded')), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => flip('cables')) : null,
+      btn('undo', 'Undo move', null, undo, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', !!ui.sim, () => { if (ui.sim) closeSim(); else openSim(); }) : null),
+    h('div', { class: 'bar', role: 'group', 'aria-label': 'Camera' }, CAMS.map((c) => btn('cam-' + c[0], c[0], null, () => look(c), !bench)), bench ? btn('full', ui.full ? 'Close full view' : 'Full view', ui.full, () => full(!ui.full)) : null, ui.full && bench ? btn('photo', 'Save picture', null, photo) : null));
   $('stagebox').className = 'stage ' + ui.tool;
   $('hint').textContent = { turn: 'Drag to orbit. Scroll to zoom. Click a part to select it.', move: sel ? `Drag an axis handle to move the ${sel.name}, or type a value.` : 'Click a part, then drag its handles.', note: ui.point ? 'Spot marked. Write your note on the right.' : 'Click the exact spot you want to talk about.' }[ui.tool];
   $('facts').textContent = bench ? Bench.size('project:' + S.id).join(' × ') + ' mm, grid 50 mm' : '';
@@ -175,9 +180,10 @@ function full(on) {
   const b = bench; let go = true; $('stage').addEventListener('pointerdown', () => { go = false; }, { once: true });
   const turn = () => { if (!go || !ui.full || bench !== b || S.page !== 'build') return; b.yaw += .15; b.draw(); requestAnimationFrame(turn); }; requestAnimationFrame(turn);
 }
+function download(blob, name) { const url = URL.createObjectURL(blob); h('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); }
 function photo() {
   bench.draw(); const a = $('stage'), c = h('canvas'); c.width = a.width; c.height = a.height; const g = c.getContext('2d'); g.fillStyle = '#eceef1'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0);
-  c.toBlob((x) => { const url = URL.createObjectURL(x); h('a', { href: url, download: S.id + '.png' }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); });
+  c.toBlob((x) => download(x, S.id + '.png'));
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.full && S.page === 'build') full(false); });
 function wiresOf(id) {
@@ -246,13 +252,68 @@ function closeSim() { ui.sim = null; if (bench) { bench.pose = null; bench.trace
 // ---- Projects
 async function projectsPage() {
   const grid = h('div', { class: 'cards' });
-  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Projects'), h('p', {}, 'Describe a device to your agent. It models it, selects parts, plans the wiring and prepares the shopping list.'))), grid,
+  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Projects'), h('p', {}, 'Describe a device to your agent. It models it, selects parts, plans the wiring and prepares the shopping list.')), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: openFile }, 'Open project file'), h('button', { class: 'btn', onclick: newProject }, 'New project'))), grid,
+    h('section', { class: 'saved', id: 'saved', hidden: true }),
     h('section', { class: 'setup' }, h('h2', {}, 'Work with your agent'), h('p', { class: 'soft' }, 'Run init once in your project folder. It adds a skill your agent can read. Then say what you want:'), h('code', {}, 'Build a ball launcher for my dog, under $170. Use Vibe Hardware.'), h('p', { class: 'soft' }, 'The agent waits for your notes in the background. Press Send in the Build tab and it gets them.'))));
+  savedList();
   if (!S.projects.length) { grid.replaceWith(h('p', {}, 'No projects here yet. Ask your agent to start one.')); return; }
   await Promise.all(S.projects.map(async (p) => { try { const d = await api('GET', 'projects/' + p.id); if (d.model) loadScene(p.id, d.model); } catch { /* card still shows */ } }));
   if (S.page !== 'projects') return;
-  grid.append(...S.projects.map((p) => h('a', { class: 'card big', href: '#/build/' + p.id }, thumb('project:' + p.id, '3D model of ' + p.title, { pitch: 20 }), h('div', {}, h('h2', {}, p.title), h('p', {}, p.broken ? 'model.json has a problem. Open it to see what.' : p.summary), h('span', { class: 'small soft' }, `${p.parts} parts` + (p.open ? `, ${p.open} open ${p.open === 1 ? 'note' : 'notes'}` : ''))))));
+  grid.append(...S.projects.map((p) => h('a', { class: 'card big', href: '#/build/' + p.id }, thumb('project:' + p.id, '3D model of ' + p.title, { pitch: 20 }), h('div', {}, h('h2', {}, p.title), h('p', {}, p.broken ? 'model.json has a problem. Open it to see what.' : p.summary), h('span', { class: 'small soft' }, `${p.parts} ${p.parts === 1 ? 'part' : 'parts'}` + (p.open ? `, ${p.open} open ${p.open === 1 ? 'note' : 'notes'}` : ''))))));
 }
+
+// ---- Saved versions and project files. Opening one always makes a new project, so nothing is overwritten.
+let saidFor;
+function say(text) { $('said').textContent = text; $('said').hidden = false; clearTimeout(saidFor); saidFor = setTimeout(() => { $('said').hidden = true; }, 4000); }
+const attempt = (work) => async (...a) => { try { ui.error = ''; await work(...a); alertBar(); } catch (e) { ui.error = e.message || 'This browser could not do that'; alertBar(); } };
+const opened = () => S.page !== 'projects' && !!(S.data && S.data.model);
+const saveHere = attempt(async () => { const d = S.data; say(await save(d.id, pack(d)) ? 'Saved in this browser. Find it on the Projects page.' : 'Nothing changed since the last save.'); });
+const saveFile = (project, id) => download(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }), id + '.vibe.json');
+const addProject = attempt(async (body) => { const { id } = await api('POST', 'projects', body); await state(); location.hash = '#/build/' + id; });
+function openFile() {
+  h('input', { type: 'file', accept: '.json,application/json', onchange: attempt(async (e) => {
+    const f = e.target.files[0]; if (!f) return; let project; try { project = JSON.parse(await f.text()); } catch { throw new Error(`${f.name} is not a Vibe Hardware project file`); }
+    await addProject({ project });
+  }) }).click();
+}
+function newProject() {
+  const name = h('input', { id: 'newname', maxlength: 80, required: true, placeholder: 'Desk lamp', autocomplete: 'off' });
+  const box = h('dialog', { 'aria-labelledby': 'newtitle', onclose: () => box.remove() }, h('form', { onsubmit: (e) => { e.preventDefault(); if (!name.value.trim()) { name.focus(); return; } box.close(); addProject({ title: name.value.trim() }); } },
+    h('h2', { id: 'newtitle' }, 'New project'), h('label', { for: 'newname' }, 'Name'), name, h('p', { class: 'small soft' }, 'It starts with an empty base plate. Write a note to tell your agent what to build.'),
+    h('div', { class: 'pair' }, h('button', { class: 'btn', type: 'button', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'btn main', type: 'submit' }, 'Create'))));
+  document.body.append(box); box.showModal(); name.focus();
+}
+async function savedList() {
+  let list; try { list = await saves(); } catch { return; } // private windows may refuse storage
+  const box = $('saved'); if (!box) return; box.hidden = !list.length;
+  const drop = (s) => { let sure = false; return attempt(async (e) => { if (!sure) { sure = true; e.target.textContent = 'Delete for good'; return; } await forget(s.key); await savedList(); }); };
+  box.replaceChildren(h('h2', {}, 'Saved in this browser'), h('p', { class: 'soft' }, 'Only on this computer. Clearing the browser data deletes them, so download a file for anything you want to keep.'),
+    h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, list.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.project.model.title), h('td', { class: 'soft' }, new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
+      h('td', {}, h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => addProject({ project: s.project }) }, 'Open as new project'), h('button', { class: 'btn', onclick: () => saveFile(s.project, s.id) }, 'Download'), h('button', { class: 'btn', onclick: drop(s) }, 'Delete')))))))));
+}
+
+// ---- the menus. The keys work whether a menu is open or not.
+const REPO = 'https://github.com/nehoray181/vibe-hardware';
+const onBuild = () => S.page === 'build' && opened(), in3d = () => onBuild() && !!bench;
+const MENUS = [
+  { name: 'File', items: () => [
+    { name: 'New project…', run: newProject }, { name: 'Open project file…', key: 'o', run: openFile },
+    { name: 'Open saved version…', run: async () => { if (S.page !== 'projects') { location.hash = '#/projects'; await new Promise((r) => setTimeout(r, 300)); } const b = $('saved'); if (b && !b.hidden) b.scrollIntoView({ block: 'center' }); else say('Nothing is saved in this browser yet.'); } }, null,
+    { name: 'Save in this browser', key: 's', off: !opened(), run: saveHere }, { name: 'Make a copy', off: !opened(), run: () => addProject({ project: pack(S.data) }) }, { name: 'Download project file', off: !opened(), run: () => saveFile(pack(S.data), S.id) }, null,
+    { name: 'Export for printing and shopping', off: !opened(), run: () => { location.hash = '#/export/' + S.id; } }, { name: 'Save picture', off: !in3d(), run: photo }] },
+  { name: 'Edit', items: () => { const id = onBuild() && ui.sel, name = id ? partOf(id).name : 'part'; return [
+    { name: 'Undo move', key: 'z', off: !onBuild() || !ui.undo.length, run: undo }, { name: 'Redo move', key: 'shift+z', off: !onBuild() || !ui.redo.length, run: redo }, null,
+    { name: `Put ${name} back`, off: !id || !moves()[id], run: () => setMove(id, [0, 0, 0]) }, { name: id && ui.hidden.has(id) ? `Show ${name}` : `Hide ${name}`, off: !id, run: () => hide(id) },
+    { name: 'Show all parts', off: !onBuild() || !ui.hidden.size, run: () => { ui.hidden.clear(); buildParts(); } }, { name: 'Clear selection', off: !id, run: () => select(null) }]; } },
+  { name: 'View', items: () => { const off = !in3d(), m = off ? {} : S.data.model; return [
+    { name: 'Exploded view', on: ui.exploded, off, run: () => flip('exploded') }, { name: 'Cables', on: ui.cables, off: off || !(m.wiring || []).length, run: () => flip('cables') },
+    { name: 'Simulation', on: !!ui.sim, off: !m.simulate, run: () => ui.sim ? closeSim() : openSim() }, null,
+    ...CAMS.map((c) => ({ name: c[0], off, run: () => look(c) })), null, { name: 'Full view', on: ui.full, off, run: () => full(!ui.full) }]; } },
+  { name: 'Tools', items: () => [...[['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, name]) => ({ name, on: ui.tool === k, off: !in3d(), run: () => useTool(k) })), null,
+    { name: 'Send notes and moves to agent', off: !opened() || ![...S.data.workspace.notes, ...Object.values(moves())].some((x) => x.status === 'draft'), run: () => change('POST', 'send') }] },
+  { name: 'Help', items: () => [{ name: 'Guide on GitHub', href: REPO + '#readme' }, { name: 'Report a problem', href: REPO + '/issues' }] },
+];
+$('menu').append(menuBar(h, MENUS));
 
 // ---- Parts
 function partsPage() {
@@ -403,7 +464,7 @@ const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: ca
 function setData(d) {
   const last = S.data && S.data.id === d.id ? S.data : null, hadModel = !!(last && last.model);
   if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; d.code = last.code; } // keep the last good model on screen
-  if (last && last.model && d.model && JSON.stringify(last.model.parts) !== JSON.stringify(d.model.parts)) ui.undo = []; // the agent changed the model, old moves no longer apply
+  if (last && last.model && d.model && JSON.stringify(last.model.parts) !== JSON.stringify(d.model.parts)) ui.undo = [], ui.redo = []; // the agent changed the model, old moves no longer apply
   const simOld = last && last.model && JSON.stringify(last.model.simulate);
   S.data = d; if (d.model) loadScene(d.id, d.model);
   if (ui.sim && d.model && S.page === 'build' && simOld !== JSON.stringify(d.model.simulate)) { if (d.model.simulate) openSim(); else closeSim(); }
@@ -424,7 +485,7 @@ async function route() {
   const [, page, id] = location.hash.split('/'), n = ++turn;
   ui.error = '';
   if (!PAGES[page] || !S.projects.some((p) => p.id === id)) { S.page = 'projects'; document.title = 'Vibe Hardware'; draw(); return; }
-  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], live: null, sim: null, hidden: new Set(), full: false, prog: null, file: null });
+  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], redo: [], live: null, sim: null, hidden: new Set(), full: false, prog: null, file: null });
   const d = await api('GET', 'projects/' + id); if (n !== turn) return;
   S.page = page; S.id = id; S.data = null; view.replaceChildren(); setData(d);
   if (!d.model) draw(); else document.title = d.model.title + ' · Vibe Hardware';
