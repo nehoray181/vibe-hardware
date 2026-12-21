@@ -1,151 +1,232 @@
-// Small dependency-free WebGL viewer. Works in centimetres internally; project files are in millimetres.
+// Small dependency-free WebGL2 viewer. Works in centimetres internally; project files are in millimetres.
 export const Bench = (() => {
-  const D = Math.PI / 180, SEG = 28;
-  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+  const D = Math.PI / 180;
+  const hex = (c) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) / 255) ** 2.2); // sRGB to linear
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = (a) => mul(a, 1 / (Math.hypot(...a) || 1));
-  function rot(v, r) {
+  const cm = (a) => (a || [0, 0, 0]).map((v) => v / 10);
+  const ZERO = [0, 0, 0];
+  function rot(v, r) { // x, then y, then z
     let [x, y, z] = v, c, s;
     if (r[0]) { c = Math.cos(r[0] * D); s = Math.sin(r[0] * D); [y, z] = [y * c - z * s, y * s + z * c]; }
     if (r[1]) { c = Math.cos(r[1] * D); s = Math.sin(r[1] * D); [x, z] = [x * c + z * s, -x * s + z * c]; }
     if (r[2]) { c = Math.cos(r[2] * D); s = Math.sin(r[2] * D); [x, y] = [x * c - y * s, x * s + y * c]; }
     return [x, y, z];
   }
-  // project shape (mm) -> renderer primitive (cm). `group` places the whole part.
-  const cm = (a) => (a || [0, 0, 0]).map((v) => v / 10);
-  function toPrim(m, group) {
-    const base = { p: cm(m.at), r: m.rotate, c: m.color || '#a9b0bb', g: group };
-    if (m.shape === 'box') return { ...base, t: 'b', s: cm(m.size) };
-    if (m.shape === 'sphere') return { ...base, t: 's', q: m.radius / 10 };
-    return { ...base, t: 'c', r1: (m.radiusBottom ?? m.radius) / 10, r2: (m.radiusTop ?? m.radius) / 10, h: m.height / 10, ax: m.axis, open: m.open };
-  }
+  // how a surface answers light: [metalness, gloss]
+  const FINISH = { matte: [0, .06], plastic: [0, .3], gloss: [0, .7], rubber: [0, 0], metal: [1, .75], brushed: [1, .4] };
 
-  function mesh(prims) {
-    const V = [], L = [];
-    for (const m of prims) {
-      const col = hex(m.c), r = m.r || [0, 0, 0];
-      const ax = (v) => m.ax === 'x' ? [v[1], -v[0], v[2]] : m.ax === 'z' ? [v[0], -v[2], v[1]] : v;
-      const gr = (m.g && m.g.r) || [0, 0, 0], gp = (m.g && m.g.p) || [0, 0, 0];
-      const P = (v) => add(rot(add(rot(ax(v), r), m.p), gr), gp), N = (v) => norm(rot(rot(ax(v), r), gr));
-      const tri = (a, b, c, na, nb, nc) => { [[a, na], [b, nb], [c, nc]].forEach(([p, n]) => V.push(...P(p), ...N(n), ...col)); };
-      const line = (a, b) => L.push(...P(a), 0, 0, 0, ...col, ...P(b), 0, 0, 0, ...col);
-      if (m.t === 'b') {
-        const [w, h, d] = m.s.map((q) => q / 2);
-        for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-          const H = [w, h, d], n = [0, 0, 0]; n[i] = s;
-          const u = (i + 1) % 3, v = (i + 2) % 3;
-          const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const p = [0, 0, 0]; p[i] = s * H[i]; p[u] = a * H[u]; p[v] = b * H[v]; return p; });
-          tri(q[0], q[1], q[2], n, n, n); tri(q[0], q[2], q[3], n, n, n);
-          for (let k = 0; k < 4; k++) line(q[k], q[(k + 1) % 4]);
-        }
-      } else if (m.t === 'c') {
-        const h = m.h / 2, sl = (m.r1 - m.r2) / m.h;
-        for (let k = 0; k < SEG; k++) {
-          const a = k / SEG * 2 * Math.PI, b = (k + 1) / SEG * 2 * Math.PI;
-          const [ca, sa, cb, sb] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
-          const A = [ca * m.r1, -h, sa * m.r1], B = [cb * m.r1, -h, sb * m.r1], C = [cb * m.r2, h, sb * m.r2], E = [ca * m.r2, h, sa * m.r2];
-          const na = [ca, sl, sa], nb = [cb, sl, sb];
-          tri(A, B, C, na, nb, nb); tri(A, C, E, na, nb, na);
-          if (!m.open) { tri([0, h, 0], E, C, [0, 1, 0], [0, 1, 0], [0, 1, 0]); tri([0, -h, 0], A, B, [0, -1, 0], [0, -1, 0], [0, -1, 0]); }
-          line(A, B); line(E, C);
-        }
-      } else {
-        const R = 12, S = 20, pt = (i, j) => { const a = i / R * Math.PI, b = j / S * 2 * Math.PI; return [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; };
-        for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) {
-          const n = [pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)], p = n.map((v) => mul(v, m.q));
-          tri(p[0], p[1], p[2], n[0], n[1], n[2]); tri(p[0], p[2], p[3], n[0], n[2], n[3]);
-        }
+  // ---- geometry. Every shape becomes triangles (11 floats a corner: place, normal, colour, finish) and edge lines.
+  const STRIDE = 11;
+  function shapeMesh(m, group, V, L) {
+    const col = hex(m.color || '#a9b0bb'), fin = FINISH[m.finish] || FINISH.plastic, at = cm(m.at), r = m.rotate || ZERO, gr = group.rotate || ZERO, gp = cm(group.at);
+    const ax = (v) => m.axis === 'x' ? [v[1], -v[0], v[2]] : m.axis === 'z' ? [v[0], -v[2], v[1]] : v;
+    const emit = (turns, shift) => {
+      const dir = (v) => { let q = rot(ax(v), r); for (const t of turns) q = rot(q, t); return rot(q, gr); };
+      const place = (v) => { let q = add(rot(ax(v), r), at); for (const t of turns) q = rot(q, t); return add(rot(add(q, shift), gr), gp); };
+      const tri = (a, b, c, na, nb, nc) => { for (const [p, n] of [[a, na], [b, nb], [c, nc]]) V.push(...place(p), ...norm(dir(n)), ...col, ...fin); };
+      const quad = (a, b, c, d, na, nb, nc, nd) => { tri(a, b, c, na, nb, nc); tri(a, c, d, na, nc, nd); };
+      const line = (a, b) => { if (L) L.push(...place(a), 0, 1, 0, ...col, 0, 0, ...place(b), 0, 1, 0, ...col, 0, 0); };
+      if (m.shape === 'box') boxMesh(cm(m.size), (m.round || 0) / 10, quad, tri, line);
+      else if (m.shape === 'sphere') ballMesh(m.radius / 10, quad);
+      else cylMesh((m.radiusBottom ?? m.radius) / 10, (m.radiusTop ?? m.radius) / 10, m.height / 10, (m.wall || 0) / 10, m.open, quad, tri, line);
+    };
+    // repeat: one rule or a list of rules, each {count, step} or {count, turn}
+    const rules = [].concat(m.repeat || []);
+    const walk = (i, turns, shift) => {
+      if (i === rules.length) { emit(turns, shift); return; }
+      const u = rules[i];
+      for (let k = 0; k < u.count; k++) walk(i + 1, u.turn ? [...turns, u.turn.map((v) => v * k)] : turns, u.step ? add(shift, cm(u.step.map((v) => v * k))) : shift);
+    };
+    walk(0, [], ZERO);
+  }
+  function boxMesh([w, h, d], round, quad, tri, line) {
+    const x = w / 2, y = h / 2, z = d / 2, R = Math.min(round, x, z);
+    if (!R) {
+      const H = [x, y, z];
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+        const n = [0, 0, 0]; n[i] = s; const u = (i + 1) % 3, v = (i + 2) % 3;
+        const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const p = [0, 0, 0]; p[i] = s * H[i]; p[u] = a * H[u]; p[v] = b * H[v]; return p; });
+        quad(...q, n, n, n, n);
+        if (i !== 1) line(q[0], q[1]), line(q[2], q[3]); else for (let k = 0; k < 4; k++) line(q[k], q[(k + 1) % 4]);
       }
+      return;
     }
+    const ring = [], N = R > .25 ? 7 : 4; // rounded corners as seen from above
+    for (const [cx, cz, a0] of [[x - R, z - R, 0], [-x + R, z - R, 90], [-x + R, -z + R, 180], [x - R, -z + R, 270]]) for (let k = 0; k <= N; k++) { const a = (a0 + 90 * k / N) * D; ring.push([cx + R * Math.cos(a), cz + R * Math.sin(a), Math.cos(a), Math.sin(a)]); }
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length], na = [a[2], 0, a[3]], nb = [b[2], 0, b[3]], U = [0, 1, 0], W = [0, -1, 0];
+      quad([a[0], -y, a[1]], [b[0], -y, b[1]], [b[0], y, b[1]], [a[0], y, a[1]], na, nb, nb, na);
+      tri([0, y, 0], [a[0], y, a[1]], [b[0], y, b[1]], U, U, U); tri([0, -y, 0], [a[0], -y, a[1]], [b[0], -y, b[1]], W, W, W);
+      line([a[0], y, a[1]], [b[0], y, b[1]]); line([a[0], -y, a[1]], [b[0], -y, b[1]]);
+    });
+  }
+  function cylMesh(r1, r2, H, wall, open, quad, tri, line) {
+    const h = H / 2, big = Math.max(r1, r2), S = big < .12 ? 8 : big < .4 ? 14 : big < 1.5 ? 28 : 48, sl = (r1 - r2) / H;
+    for (let k = 0; k < S; k++) {
+      const a = k / S * 2 * Math.PI, b = (k + 1) / S * 2 * Math.PI, A = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)];
+      const p = (q, r, y) => [q[0] * r, y, q[1] * r], n = (q, s) => [q[0] * s, sl * s, q[1] * s], U = [0, 1, 0], W = [0, -1, 0];
+      quad(p(A, r1, -h), p(B, r1, -h), p(B, r2, h), p(A, r2, h), n(A, 1), n(B, 1), n(B, 1), n(A, 1));
+      line(p(A, r1, -h), p(B, r1, -h)); line(p(A, r2, h), p(B, r2, h));
+      if (wall) {
+        const i1 = Math.max(0, r1 - wall), i2 = Math.max(0, r2 - wall);
+        quad(p(A, i1, -h), p(B, i1, -h), p(B, i2, h), p(A, i2, h), n(A, -1), n(B, -1), n(B, -1), n(A, -1));
+        quad(p(A, i2, h), p(B, i2, h), p(B, r2, h), p(A, r2, h), U, U, U, U); quad(p(A, i1, -h), p(B, i1, -h), p(B, r1, -h), p(A, r1, -h), W, W, W, W);
+        line(p(A, i1, -h), p(B, i1, -h)); line(p(A, i2, h), p(B, i2, h));
+      } else if (!open) { tri([0, h, 0], p(A, r2, h), p(B, r2, h), U, U, U); tri([0, -h, 0], p(A, r1, -h), p(B, r1, -h), W, W, W); }
+    }
+  }
+  function ballMesh(q, quad) {
+    const R = q < .4 ? 8 : 20, S = R * 2, pt = (i, j) => { const a = i / R * Math.PI, b = j / S * 2 * Math.PI; return [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; };
+    for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const n = [pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)]; quad(...n.map((v) => mul(v, q)), ...n); }
+  }
+  const smallest = (m) => m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
+  function buildMesh(shapes, group) {
+    const V = [], L = []; for (const s of shapes) shapeMesh(s, group, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
+    return { V: new Float32Array(V), L: new Float32Array(L) };
+  }
+  function bounds(list) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-    for (let i = 0; i < V.length; i += 9) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], V[i + k]); hi[k] = Math.max(hi[k], V[i + k]); }
-    return { V: new Float32Array(V), L: new Float32Array(L), lo, hi, mid: mul(add(lo, hi), .5) };
+    for (const V of list) for (let i = 0; i < V.length; i += STRIDE) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], V[i + k]); hi[k] = Math.max(hi[k], V[i + k]); }
+    return { lo, hi, mid: mul(add(lo, hi), .5) };
   }
 
-  let gl, glc, prog, loc = {}, dead = false;
+  // ---- GPU
+  let gl, glc, main, depth, shadowBuf, dead = false;
+  const SH = 2048, LIGHT = norm([-.45, 1, .55]);
+  const VS = `#version 300 es
+  in vec3 p,n,c; in vec2 f; uniform mat4 M,T,S; uniform vec3 eye; uniform float bias; out vec3 vn,vc,ve; out vec2 vf; out vec4 vs;
+  void main(){ vec4 w=T*vec4(p,1.); vn=mat3(T)*n; vc=c; vf=f; ve=eye-w.xyz; vs=S*w; gl_Position=M*w; gl_Position.z-=bias*gl_Position.w; }`;
+  const FS = `#version 300 es
+  precision highp float; precision highp sampler2DShadow;
+  in vec3 vn,vc,ve; in vec2 vf; in vec4 vs; uniform vec4 tint; uniform int mode; uniform sampler2DShadow map; uniform vec3 sun; out vec4 o;
+  float lit(float b){ vec3 q=vs.xyz*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.; float s=0.;
+    for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) s+=texture(map,vec3(q.xy+vec2(i,j)*1.3/${SH}.,q.z-b)); return s/25.; }
+  vec3 room(vec3 r,float g){ float t=r.y*.5+.5, e=mix(.35,.06,g);
+    vec3 k=mix(vec3(.16,.165,.18),vec3(.8,.83,.88),smoothstep(.5-e*1.6,.5+e*2.,t)); // floor to ceiling
+    k+=vec3(1.5)*smoothstep(.93-e,.97,dot(r,normalize(vec3(-.5,.75,.6)))); k+=vec3(.5)*smoothstep(.86-e,.95,dot(r,normalize(vec3(.9,.35,.25)))); return k; }
+  void main(){
+    if(mode==1){ float a=tint.a; o=vec4(pow(tint.rgb,vec3(1./2.2))*a,a); return; }         // flat line or grid
+    if(mode==2){ float a=(1.-lit(.002))*tint.a; o=vec4(vec3(.07,.09,.13)*a,a); return; }    // shadow on the ground
+    if(mode==3){ o=vec4(pow(vc*.18,vec3(1./2.2))*.5,.5); return; }                          // edge of a part
+    vec3 n=normalize(vn), v=normalize(ve); if(dot(n,v)<0.) n=-n;
+    float d=max(dot(n,sun),0.), s=d>0.?lit(.0012+.004*(1.-d)):0., m=vf.x, g=vf.y;
+    vec3 base=mix(vc,tint.rgb,tint.a), amb=mix(vec3(.3,.3,.32),vec3(.62,.65,.7),n.y*.5+.5);
+    vec3 r=reflect(-v,n), e=room(r,g); float fr=pow(1.-max(dot(n,v),0.),5.);
+    vec3 body=base*(amb+vec3(1.02,1.,.96)*d*s*.85)+e*g*(.05+.5*fr)*(.5+.5*s);
+    vec3 metal=base*(e*1.15+vec3(.35)*d*s)*(.72+.28*s)+e*fr*.3;
+    vec3 k=mix(body,metal,m); k=k/(1.+max(k-.8,0.)*.6); o=vec4(pow(k,vec3(1./2.2)),1.); }`;
+  const DVS = `#version 300 es
+  in vec3 p; uniform mat4 T,S; void main(){ gl_Position=S*T*vec4(p,1.); }`;
+  const DFS = `#version 300 es
+  precision mediump float; out vec4 o; void main(){ o=vec4(1.); }`;
+  function program(vs, fs, names) {
+    const prog = gl.createProgram();
+    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); gl.attachShader(prog, x); }
+    ['p', 'n', 'c', 'f'].forEach((k, i) => gl.bindAttribLocation(prog, i, k)); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    return { prog, ...Object.fromEntries(names.map((k) => [k, gl.getUniformLocation(prog, k)])) };
+  }
   function boot() {
     if (gl || dead) return;
     glc = document.createElement('canvas'); glc.width = 1200; glc.height = 900;
-    gl = glc.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: true });
+    gl = glc.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
     if (!gl) { dead = true; return; }
-    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
-    prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, `attribute vec3 p,n,c; uniform mat4 M; uniform vec3 o; uniform mediump float flat_; uniform float bias; uniform vec3 eye; varying vec3 vn,vc,ve;
-      void main(){ vec3 w=p+o; ve=eye-w; if(flat_>1.5){ w=vec3(w.x-w.y*-.38, 0., w.z-w.y*.3); } vn=n; vc=c; gl_Position=M*vec4(w,1.); gl_Position.z-=bias*gl_Position.w; }`));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec3 vn,vc,ve; uniform vec4 tint; uniform mediump float flat_;
-      void main(){ if(flat_>.5){ gl_FragColor=vec4(tint.rgb,1.); return; }
-      vec3 n=normalize(vn); if(dot(n,ve)<0.) n=-n; float d=max(dot(n,normalize(vec3(-.42,1.,.62))),0.);
-      vec3 k=vc*(.7+.34*d+.05*n.y); gl_FragColor=vec4(mix(k,tint.rgb*(.7+.35*d),tint.a),1.); }`));
-    gl.linkProgram(prog); gl.useProgram(prog);
-    ['M', 'o', 'eye', 'tint', 'flat_', 'bias'].forEach((k) => loc[k] = gl.getUniformLocation(prog, k));
-    ['p', 'n', 'c'].forEach((k) => { loc[k] = gl.getAttribLocation(prog, k); gl.enableVertexAttribArray(loc[k]); });
-    gl.enable(gl.DEPTH_TEST);
+    main = program(VS, FS, ['M', 'T', 'S', 'eye', 'bias', 'tint', 'mode', 'map', 'sun']); depth = program(DVS, DFS, ['T', 'S']);
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SH, SH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    shadowBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0); gl.drawBuffers([gl.NONE]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
   }
   const bufs = new WeakMap();
   const buf = (arr) => { let b = bufs.get(arr); if (!b) { b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW); bufs.set(arr, b); } return b; };
-  function put(arr, mode) {
+  const drop = (arr) => { const b = arr && bufs.get(arr); if (b) { gl.deleteBuffer(b); bufs.delete(arr); } };
+  function put(arr, kind) {
+    if (!arr.length) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf(arr));
-    gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(loc.n, 3, gl.FLOAT, false, 36, 12); gl.vertexAttribPointer(loc.c, 3, gl.FLOAT, false, 36, 24);
-    gl.drawArrays(mode, 0, arr.length / 9);
+    [[3, 0], [3, 12], [3, 24], [2, 36]].forEach(([n, o], i) => gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE * 4, o));
+    gl.drawArrays(kind, 0, arr.length / STRIDE);
   }
 
-  const cache = new Map();
-  const built = (id) => cache.get(id);
-  const drop = (arr) => { const b = bufs.get(arr); if (b) { gl.deleteBuffer(b); bufs.delete(arr); } };
+  // ---- scenes
+  const cache = new Map(), built = (id) => cache.get(id);
   // Register or replace a scene. parts: [{id, shapes, at, rotate}] in mm.
+  // Shapes marked "moving" (a shaft, a servo horn) turn on their own; without any, the whole part turns.
   function load(id, list) {
-    const old = cache.get(id);
-    if (old) old.parts.forEach((p) => { drop(p.mesh.V); drop(p.mesh.L); });
-    const parts = list.map((p) => ({ id: p.id, mesh: mesh(p.shapes.map((s) => toPrim(s, { p: cm(p.at), r: p.rotate }))) }));
-    const lo = [0, 1, 2].map((k) => Math.min(...parts.map((p) => p.mesh.lo[k]))), hi = [0, 1, 2].map((k) => Math.max(...parts.map((p) => p.mesh.hi[k])));
+    const old = cache.get(id); if (old) for (const p of old.parts) for (const m of [p.fixed, p.moving]) if (m) { drop(m.V); drop(m.L); }
+    const parts = list.map((p) => {
+      const mv = p.shapes.filter((s) => s.moving), fixed = buildMesh(p.shapes.filter((s) => !s.moving), p), moving = mv.length ? buildMesh(mv, p) : null;
+      return { id: p.id, at: cm(p.at), rotate: p.rotate || ZERO, fixed, moving, box: bounds(moving ? [fixed.V, moving.V] : [fixed.V]) };
+    });
+    const lo = [0, 1, 2].map((k) => Math.min(...parts.map((p) => p.box.lo[k]))), hi = [0, 1, 2].map((k) => Math.max(...parts.map((p) => p.box.hi[k])));
     cache.set(id, { parts, mid: mul(add(lo, hi), .5), rad: Math.hypot(...sub(hi, lo)) / 2, floor: lo[1], size: sub(hi, lo).map((v) => Math.round(v * 10)) });
   }
-  // A sagging cable between two points (cm).
-  function tube(a, b, color, lift, radius) {
-    const V = [], c = hex(color), n = 18, k = 6, top = Math.max(a[1], b[1]) + lift;
-    const c1 = [a[0] * .8 + b[0] * .2, top, a[2] * .8 + b[2] * .2], c2 = [a[0] * .2 + b[0] * .8, top, a[2] * .2 + b[2] * .8];
-    const at = (t) => { const u = 1 - t; return add(add(mul(a, u * u * u), mul(c1, 3 * u * u * t)), add(mul(c2, 3 * u * t * t), mul(b, t * t * t))); };
-    const ring = [];
-    for (let i = 0; i <= n; i++) {
-      const p = at(i / n), d = norm(sub(at(Math.min(1, (i + .5) / n)), at(Math.max(0, (i - .5) / n))));
-      const s = norm(cross(d, Math.abs(d[1]) > .95 ? [1, 0, 0] : [0, 1, 0])), u = cross(s, d);
-      ring.push(Array.from({ length: k }, (_, j) => { const q = j / k * 2 * Math.PI, m = add(mul(s, Math.cos(q)), mul(u, Math.sin(q))); return [add(p, mul(m, radius)), m]; }));
-    }
-    for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) { const q = [ring[i][j], ring[i][(j + 1) % k], ring[i + 1][(j + 1) % k], ring[i + 1][j]]; for (const x of [0, 1, 2, 0, 2, 3]) V.push(...q[x][0], ...q[x][1], ...c); }
+  const flat = (pts) => new Float32Array(pts.flatMap((p) => [...p, 0, 1, 0, 0, 0, 0, 0, 0]));
+  const GRID = (() => { const L = [], R = 60; for (let i = -R; i <= R; i += 5) L.push([i, 0, -R], [i, 0, R], [-R, 0, i], [R, 0, i]); return flat(L); })();
+  const FLOOR = flat([[-400, 0, -400], [400, 0, -400], [400, 0, 400], [-400, 0, -400], [400, 0, 400], [-400, 0, 400]]);
+  const shift = (v) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, v[0], v[1], v[2], 1]);
+  function turn(axis, deg, pivot, move) { // rotate about an axis through pivot, then shift
+    const [x, y, z] = norm(axis), c = Math.cos(deg * D), s = Math.sin(deg * D), k = 1 - c;
+    const m = [c + x * x * k, y * x * k + z * s, z * x * k - y * s, x * y * k - z * s, c + y * y * k, z * y * k + x * s, x * z * k + y * s, y * z * k - x * s, c + z * z * k];
+    const q = [m[0] * pivot[0] + m[3] * pivot[1] + m[6] * pivot[2], m[1] * pivot[0] + m[4] * pivot[1] + m[7] * pivot[2], m[2] * pivot[0] + m[5] * pivot[1] + m[8] * pivot[2]], t = add(sub(pivot, q), move);
+    return new Float32Array([m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, t[0], t[1], t[2], 1]);
+  }
+  // A cable along points in cm.
+  function tube(pts, color, radius) {
+    const V = [], c = hex(color), k = 8, ring = pts.map((p, i) => {
+      const d = norm(sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)])), s = norm(cross(d, Math.abs(d[1]) > .95 ? [1, 0, 0] : [0, 1, 0])), u = cross(s, d);
+      return Array.from({ length: k }, (_, j) => { const q = j / k * 2 * Math.PI, m = add(mul(s, Math.cos(q)), mul(u, Math.sin(q))); return [add(p, mul(m, radius)), m]; });
+    });
+    for (let i = 0; i < ring.length - 1; i++) for (let j = 0; j < k; j++) { const q = [ring[i][j], ring[i][(j + 1) % k], ring[i + 1][(j + 1) % k], ring[i + 1][j]]; for (const x of [0, 1, 2, 0, 2, 3]) V.push(...q[x][0], ...q[x][1], ...c, 0, .35); }
     return new Float32Array(V);
   }
-  const GRID = (() => { const L = [], R = 60, a = (x, z) => L.push(x, 0, z, 0, 0, 0, 0, 0, 0); for (let i = -R; i <= R; i += 5) { a(i, -R); a(i, R); a(-R, i); a(R, i); } return new Float32Array(L); })();
+  // A loose cable, for the exploded view.
+  function sag(a, b) {
+    const top = Math.max(a[1], b[1]) + 2, c1 = [a[0] * .8 + b[0] * .2, top, a[2] * .8 + b[2] * .2], c2 = [a[0] * .2 + b[0] * .8, top, a[2] * .2 + b[2] * .8];
+    return Array.from({ length: 25 }, (_, i) => { const t = i / 24, u = 1 - t; return add(add(mul(a, u * u * u), mul(c1, 3 * u * u * t)), add(mul(c2, 3 * u * t * t), mul(b, t * t * t))); });
+  }
 
-  // One view = one 2D canvas. o: {model, yaw, pitch, zoom, shadow, grid, tool(), offsets(), selected(), onPick, onMove, onDrawn}
+  // One view = one 2D canvas; all views share one WebGL context.
+  // o: {model, yaw, pitch, zoom, ground, grid, tool(), offsets(), selected(), cables(), onPick, onMove, onDrawn}
   function view(cv, o) {
     boot();
-    const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, model: o.model, ball: null };
+    const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, model: o.model, pose: null, line: null };
     let cam = {};
-    const off = (p) => { const g = built(v.model), u = (o.offsets && o.offsets()[p.id]) || [0, 0, 0]; const e = mul(sub(p.mesh.mid, g.mid), v.explode); return [u[0] + e[0], u[1] + Math.max(e[1], v.explode ? -p.mesh.lo[1] : e[1]), u[2] + e[2]]; };
+    const off = (p) => { const g = built(v.model), u = (o.offsets && o.offsets()[p.id]) || ZERO; if (!v.explode) return u; const e = mul(sub(p.box.mid, g.mid), v.explode); return [u[0] + e[0], u[1] + Math.max(e[1], -p.box.lo[1]), u[2] + e[2]]; };
+    // pose: {partId: {angle, axis, pivot, slide}} with axis and pivot in the part's own frame, mm and degrees
+    const mats = (p) => {
+      const u = off(p), a = v.pose && v.pose[p.id]; if (!a) { const t = shift(u); return [t, t]; }
+      const s = add(u, cm(a.slide)); if (!a.angle) { const t = shift(s); return [t, t]; }
+      const t = turn(rot(a.axis, p.rotate), a.angle, add(p.at, rot(cm(a.pivot), p.rotate)), s); return [p.moving ? shift(s) : t, t];
+    };
     function setup() {
       const W = cv.clientWidth || 200, H = cv.clientHeight || 150, g = built(v.model), a = W / H, f = Math.tan(14 * D);
       const dist = g.rad * (1 + v.explode * .55) / Math.sin(14 * D) / Math.min(1, a * .95) / v.zoom * (o.fit ?? .95);
       const cy = Math.cos(v.yaw * D), sy = Math.sin(v.yaw * D), cp = Math.cos(v.pitch * D), sp = Math.sin(v.pitch * D);
-      const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy], up = cross(back, right), T = add(g.mid, o.shift || [0, 0, 0]), eye = add(T, mul(back, dist));
+      const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy], up = cross(back, right), eye = add(g.mid, mul(back, dist));
+      const n = dist * .05, fr = dist * 8, X = 1 / (f * a), Y = 1 / f, A = (fr + n) / (n - fr), B = 2 * fr * n / (n - fr), tx = -dot(right, eye), ty = -dot(up, eye), tz = -dot(back, eye);
       cam = { W, H, a, f, dist, back, right, up, eye };
-      const n = dist * .05, fr = dist * 6, X = 1 / (f * a), Y = 1 / f, A = (fr + n) / (n - fr), B = 2 * fr * n / (n - fr);
-      const tx = -dot(right, eye), ty = -dot(up, eye), tz = -dot(back, eye);
       cam.M = new Float32Array([right[0] * X, up[0] * Y, back[0] * A, -back[0], right[1] * X, up[1] * Y, back[1] * A, -back[1], right[2] * X, up[2] * Y, back[2] * A, -back[2], tx * X, ty * Y, tz * A + B, -tz]);
+      const e = g.rad * (1.25 + v.explode), lr = norm(cross([0, 0, 1], LIGHT)), lu = cross(LIGHT, lr), k = 1 / e, z = 1 / (e * 2.5), c = g.mid; // light camera
+      cam.S = new Float32Array([lr[0] * k, lu[0] * k, -LIGHT[0] * z, 0, lr[1] * k, lu[1] * k, -LIGHT[1] * z, 0, lr[2] * k, lu[2] * k, -LIGHT[2] * z, 0, -dot(lr, c) * k, -dot(lu, c) * k, dot(LIGHT, c) * z, 1]);
     }
     v.project = (p) => { const d = sub(p, cam.eye), z = -dot(d, cam.back); return [cam.W / 2 * (1 + dot(d, cam.right) / (z * cam.f * cam.a)), cam.H / 2 * (1 - dot(d, cam.up) / (z * cam.f))]; };
-    v.partPoint = (id, p) => { const q = built(v.model).parts.find((k) => k.id === id); return add(p || q.mesh.mid, off(q)); };
+    v.partPoint = (id, p) => { const q = built(v.model).parts.find((k) => k.id === id), a = v.pose && v.pose[id]; return add(add(p || q.box.mid, off(q)), a ? cm(a.slide) : ZERO); };
     v.pick = (x, y) => {
       const d = norm(add(add(mul(cam.right, (x / cam.W * 2 - 1) * cam.f * cam.a), mul(cam.up, (1 - y / cam.H * 2) * cam.f)), mul(cam.back, -1)));
       let best = null;
       for (const q of built(v.model).parts) {
-        const e = sub(cam.eye, off(q)), V = q.mesh.V;
-        for (let i = 0; i < V.length; i += 27) {
-          const a = [V[i], V[i + 1], V[i + 2]], e1 = sub([V[i + 9], V[i + 10], V[i + 11]], a), e2 = sub([V[i + 18], V[i + 19], V[i + 20]], a);
-          const h = cross(d, e2), k = dot(e1, h); if (Math.abs(k) < 1e-9) continue;
+        const e = sub(cam.eye, off(q)); // skip parts whose bounding box the ray misses
+        let t0 = 0, t1 = 1e9; for (let k = 0; k < 3; k++) { const i = 1 / (d[k] || 1e-9), a = (q.box.lo[k] - e[k]) * i, b = (q.box.hi[k] - e[k]) * i; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+        if (t0 > t1) continue;
+        for (const m of [q.fixed, q.moving]) for (let i = 0, V = m ? m.V : []; i < V.length; i += STRIDE * 3) {
+          const j = i + STRIDE, l = j + STRIDE, a = [V[i], V[i + 1], V[i + 2]], e1 = sub([V[j], V[j + 1], V[j + 2]], a), e2 = sub([V[l], V[l + 1], V[l + 2]], a);
+          const h = cross(d, e2), k = dot(e1, h); if (Math.abs(k) < 1e-12) continue;
           const s = sub(e, a), u = dot(s, h) / k; if (u < 0 || u > 1) continue;
           const w = cross(s, e1), t2 = dot(d, w) / k; if (t2 < 0 || u + t2 > 1) continue;
           const t = dot(e2, w) / k; if (t > 0 && (!best || t < best.t)) best = { t, id: q.id, p: add(e, mul(d, t)) };
@@ -155,20 +236,18 @@ export const Bench = (() => {
     };
     const AX = [[1, 0, 0, '#e23b2a'], [0, 1, 0, '#17181c'], [0, 0, 1, '#1b5fd9']];
     const gizmo = () => {
-      const id = o.selected && o.selected(); if (!id || !o.tool || o.tool() !== 'move' || !built(v.model).parts.some((p) => p.id === id)) return null;
+      const id = o.selected && o.selected(); if (!id || v.pose || !o.tool || o.tool() !== 'move' || !built(v.model).parts.some((p) => p.id === id)) return null;
       const c = v.partPoint(id), len = cam.dist * .085, s = v.project(c);
       return { id, s, len, ends: AX.map((a) => v.project(add(c, mul(a, len)))) };
     };
-    let wires = { key: '', list: [] };
+    // cables(): [{points (mm), from, to, color, radius (mm)}], the same array as long as nothing changed
+    let wires = { of: null, explode: 0, list: [] };
     const cables = () => {
-      const list = o.cables ? o.cables() : [], g = built(v.model), top = (id) => { const p = g.parts.find((q) => q.id === id); return p && add([p.mesh.mid[0], p.mesh.hi[1], p.mesh.mid[2]], off(p)); };
-      const key = v.model + v.explode + JSON.stringify([list, g.mid, list.length && o.offsets && o.offsets()]);
-      if (key !== wires.key) {
-        wires.list.forEach(drop);
-        wires = { key, list: list.map((w, i) => { const a = top(w.from), b = top(w.to); if (!a || !b) return null; const s = (i % 5 - 2) * .28; return tube(add(a, [s, 0, s]), add(b, [s, 0, -s]), w.color, 1.6 + (i % 4) * .7, w.thick ? .2 : .12); }).filter(Boolean) };
-      }
-      gl.uniform3f(loc.o, 0, 0, 0); gl.uniform1f(loc.flat_, 0); gl.uniform1f(loc.bias, 0); gl.uniform4f(loc.tint, 0, 0, 0, 0);
-      wires.list.forEach((m) => put(m, gl.TRIANGLES));
+      const list = o.cables ? o.cables() : null; if (list === wires.of && v.explode === wires.explode) return wires.list;
+      wires.list.forEach(drop);
+      const apart = (id, p) => { const q = built(v.model).parts.find((k) => k.id === id), u = (o.offsets && o.offsets()[id]) || ZERO; return add(cm(p), sub(off(q), u)); };
+      wires = { of: list, explode: v.explode, list: (list || []).map((w) => tube(v.explode ? sag(apart(w.from, w.points[0]), apart(w.to, w.points[w.points.length - 1])) : w.points.map(cm), w.color, w.radius / 10)) };
+      return wires.list;
     };
     v.draw = () => {
       if (!cv.isConnected || !built(v.model)) return;
@@ -176,44 +255,46 @@ export const Bench = (() => {
       const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cam.W * dpr), h = Math.round(cam.H * dpr);
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       const g2 = cv.getContext('2d'); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, w, h);
-      if (dead) { g2.font = 16 * dpr + 'px sans-serif'; g2.fillText('3D needs WebGL in this browser', 20 * dpr, 40 * dpr); return; }
+      if (dead) { g2.font = 16 * dpr + 'px sans-serif'; g2.fillText('3D needs WebGL 2 in this browser', 20 * dpr, 40 * dpr); return; }
       if (glc.width < w || glc.height < h) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); }
-      gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(loc.M, false, cam.M); gl.uniform3f(loc.eye, ...cam.eye);
-      const g = built(v.model), sel = o.selected && o.selected();
-      if (o.shadow) {
-        gl.disable(gl.DEPTH_TEST);
-        if (o.grid) { gl.uniform1f(loc.flat_, 1); gl.uniform1f(loc.bias, 0); gl.uniform4f(loc.tint, ...hex(o.grid), 1); gl.uniform3f(loc.o, 0, g.floor, 0); put(GRID, gl.LINES); }
-        gl.uniform1f(loc.flat_, 2); gl.uniform1f(loc.bias, 0); gl.uniform4f(loc.tint, ...hex(o.shadow), 1);
-        for (const p of g.parts) { const q = off(p); gl.uniform3f(loc.o, q[0], q[1] - g.floor, q[2]); put(p.mesh.V, gl.TRIANGLES); }
-        if (v.ball) { gl.uniform3f(loc.o, ...v.ball); put(v.shot.V, gl.TRIANGLES); }
-        gl.enable(gl.DEPTH_TEST);
-      }
-      const solid = (m, q, on) => {
-        gl.uniform3f(loc.o, ...q); gl.uniform1f(loc.bias, 0); gl.uniform1f(loc.flat_, 0); gl.uniform4f(loc.tint, ...hex('#2f6fed'), on ? .72 : 0); put(m.V, gl.TRIANGLES);
-        if (m.L.length) { gl.uniform1f(loc.flat_, 1); gl.uniform1f(loc.bias, .0006); gl.uniform4f(loc.tint, ...hex(on ? '#0a2f7a' : '#2a2c33'), 1); put(m.L, gl.LINES); }
-      };
-      for (const p of g.parts) solid(p.mesh, off(p), p.id === sel);
-      cables();
-      if (v.ball) solid(v.shot, v.ball, false);
+      const g = built(v.model), sel = o.selected && o.selected(), still = shift(ZERO), draws = [];
+      for (const p of g.parts) { const [a, b] = mats(p); draws.push([p.fixed, a, p.id === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
+      for (const V of cables()) draws.push([{ V }, still, false]);
+      // what the light sees
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(depth.prog); gl.uniformMatrix4fv(depth.S, false, cam.S);
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
+      for (const [m, T] of draws) { gl.uniformMatrix4fv(depth.T, false, T); put(m.V, gl.TRIANGLES); }
+      gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      // what the camera sees
+      const U = main; gl.useProgram(U.prog); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(U.M, false, cam.M); gl.uniformMatrix4fv(U.S, false, cam.S); gl.uniform3f(U.eye, ...cam.eye); gl.uniform3f(U.sun, ...LIGHT); gl.uniform1i(U.map, 0);
+      const pass = (mode, tint, bias = 0) => { gl.uniform1i(U.mode, mode); gl.uniform4f(U.tint, ...tint); gl.uniform1f(U.bias, bias); };
+      gl.uniformMatrix4fv(U.T, false, shift([0, g.floor, 0])); gl.enable(gl.BLEND); gl.depthMask(false);
+      if (o.grid) { pass(1, [...hex(o.grid), 1]); put(GRID, gl.LINES); }
+      if (v.pitch > 0) { pass(2, [0, 0, 0, .34]); put(FLOOR, gl.TRIANGLES); }
+      gl.disable(gl.BLEND); gl.depthMask(true);
+      for (const [m, T, on] of draws) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), on ? .7 : 0]); put(m.V, gl.TRIANGLES); }
+      gl.enable(gl.BLEND); gl.depthMask(false);
+      for (const [m, T] of draws) if (m.L) { gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0005); put(m.L, gl.LINES); }
+      if (v.line) { gl.uniformMatrix4fv(U.T, false, still); pass(1, [...hex('#1f5fe0'), .9]); put(v.line, gl.LINES); }
+      gl.disable(gl.BLEND); gl.depthMask(true);
       g2.drawImage(glc, 0, glc.height - h, w, h, 0, 0, w, h);
       const z = gizmo();
       if (z) {
-        g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.lineWidth = 4; g2.lineCap = 'round';
+        g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.lineWidth = 3.5; g2.lineCap = 'round';
         z.ends.forEach((e, i) => { g2.strokeStyle = g2.fillStyle = AX[i][3]; g2.beginPath(); g2.moveTo(...z.s); g2.lineTo(...e); g2.stroke(); g2.beginPath(); g2.arc(e[0], e[1], 9, 0, 7); g2.fill(); g2.fillStyle = '#fff'; g2.font = '600 11px IBM Plex Sans, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText('XYZ'[i], e[0], e[1] + .5); });
       }
       if (o.onDrawn) o.onDrawn(v);
     };
     if (o.onPick) {
       let d = null;
-      const ready = () => built(v.model) && cam.M;
       const xy = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cam.W / r.width, (e.clientY - r.top) * cam.H / r.height]; };
       cv.style.touchAction = 'none';
       cv.addEventListener('pointerdown', (e) => {
-        if (!ready()) return;
-        const [x, y] = xy(e), z = gizmo(); d = { x, y, x0: x, y0: y, yaw: v.yaw, pitch: v.pitch };
-        if (z) { const i = z.ends.findIndex((q) => Math.hypot(q[0] - x, q[1] - y) < 20); if (i >= 0) { d.axis = i; d.z = z; d.start = ((o.offsets()[z.id]) || [0, 0, 0]).slice(); } }
-        try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+        if (!built(v.model) || !cam.M) return;
+        const [x, y] = xy(e), z = gizmo(); d = { x0: x, y0: y, yaw: v.yaw, pitch: v.pitch };
+        if (z) { const i = z.ends.findIndex((q) => Math.hypot(q[0] - x, q[1] - y) < 20); if (i >= 0) { d.axis = i; d.z = z; d.start = (o.offsets()[z.id] || ZERO).slice(); } }
+        try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic events have no pointer to capture */ }
       });
       cv.addEventListener('pointermove', (e) => {
         if (!d) return; const [x, y] = xy(e);
@@ -226,25 +307,19 @@ export const Bench = (() => {
       });
       const end = (e) => {
         if (!d) return; const [x, y] = xy(e), k = d; d = null;
-        if (k.axis != null) { if (k.now) o.onMove(k.z.id, k.now, true, k.start); }
-        else if (Math.hypot(x - k.x0, y - k.y0) < 5 && e.type === 'pointerup') o.onPick(v.pick(x, y));
+        if (k.axis != null) { if (k.now) o.onMove(k.z.id, k.now, true); } else if (Math.hypot(x - k.x0, y - k.y0) < 5 && e.type === 'pointerup') o.onPick(v.pick(x, y));
       };
-      cv.addEventListener('wheel', (e) => { e.preventDefault(); v.zoom = Math.max(.4, Math.min(6, v.zoom * Math.exp(-e.deltaY * .0015))); v.draw(); }, { passive: false });
+      cv.addEventListener('wheel', (e) => { e.preventDefault(); v.zoom = Math.max(.15, Math.min(8, v.zoom * Math.exp(-e.deltaY * .0015))); v.draw(); }, { passive: false });
       cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     }
+    // dashed line through points in mm, or null to remove it
+    v.trace = (pts) => { drop(v.line); v.line = pts ? flat(pts.slice(0, pts.length - pts.length % 2).map(cm)) : null; };
     v.ro = new ResizeObserver(() => v.draw()); v.ro.observe(cv);
-    v.fire = (sim) => { // throw a ball along a simple parabola, mm in, cm inside
-      if (v.shot) { drop(v.shot.V); }
-      v.shot = mesh([{ t: 's', q: (sim.radius || 30) / 10, p: [0, 0, 0], c: sim.color || '#d6ee3f' }]);
-      const s = cm(sim.from), u = cm(sim.velocity), g = (sim.gravity ?? 9810) / 20, t0 = performance.now(), pos = (t) => [s[0] + u[0] * t, s[1] + u[1] * t - g * t * t, s[2] + u[2] * t];
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { v.ball = pos(.25); v.draw(); setTimeout(() => { v.ball = null; v.draw(); }, 1200); return; }
-      const step = (n) => { const t = Math.max(0, (n - t0) / 1000), p = pos(t); if (t > 2.5 || p[1] < v.shot.hi[1]) { v.ball = null; v.draw(); return; } v.ball = p; v.draw(); requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    };
-    v.destroy = () => { v.ro.disconnect(); wires.list.forEach(drop); };
-    v.size = (id) => { const m = built(v.model).parts.find((k) => k.id === id).mesh; return sub(m.hi, m.lo).map((n) => Math.round(n * 10)); };
+    v.destroy = () => { v.ro.disconnect(); drop(v.line); v.line = null; wires.list.forEach(drop); wires = { of: null, explode: 0, list: [] }; };
+    v.size = (id) => { const b = built(v.model).parts.find((k) => k.id === id).box; return sub(b.hi, b.lo).map((n) => Math.round(n * 10)); };
     v.draw(); return v;
   }
-
-  return { view, load, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
+  // overall size of a list of shapes in mm, used by tests
+  const measure = (shapes, group = {}) => { const b = bounds([buildMesh(shapes, group).V]); return { lo: mul(b.lo, 10), hi: mul(b.hi, 10), size: mul(sub(b.hi, b.lo), 10) }; };
+  return { view, load, measure, mesh: buildMesh, rotate: rot, STRIDE, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
 })();

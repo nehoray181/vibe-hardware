@@ -3,63 +3,88 @@
   "title": "Dog ball launcher",
   "summary": "Holds five tennis balls. Fires on a button press once the path is clear.",
   "budget": 150,
-  "simulate": {"label":"Simulate shot","from":[200,305,0],"velocity":[880,620,0],"gravity":1900,"radius":33,"color":"#d6ee3f"},
-  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},{"name":"Tennis balls, pack of 5","use":"Balls","price":7,"qty":1}],
+  "simulate": {
+    "label": "Simulate shot",
+    "rpm": 3800,
+    "maxRpm": 6000,
+    "motion": [
+      {"part":"wheelL","ratio":1},
+      {"part":"wheelR","ratio":-1},
+      {"part":"motorL","ratio":1},
+      {"part":"motorR","ratio":-1},
+      {"part":"servo","turn":80,"start":1.2,"seconds":0.2},
+      {"part":"gate","turn":80,"start":1.2,"seconds":0.2}
+    ],
+    "throw": {"part":"ball","feed":[[-130,250,0],[-57,169,0]],"from":[-30,140,0],"direction":[0.8192,0.5736,0],"start":1.4,"feedSeconds":0.6,"wheelRadius":36,"grip":0.7,"mass":58,"radius":33,"drag":0.55}
+  },
+  "supplies": [
+    {"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},
+    {"name":"Tennis balls, pack of 5","use":"Balls","price":7,"qty":1}
+  ],
   "parts": [
     {"id":"base","name":"Base plate","source":"printed","shapes":[
-      {"shape":"box","size":[420,24,280],"at":[0,18,0],"color":"#474d58"},
-      {"shape":"cylinder","radius":16,"height":7,"at":[-180,3.5,110],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":7,"at":[180,3.5,110],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":7,"at":[-180,3.5,-110],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":7,"at":[180,3.5,-110],"color":"#26282e"}
+      {"shape":"box","size":[420,21,280],"at":[0,18.5,0],"color":"#474d58","round":16,"finish":"matte"},
+      {"shape":"box","size":[396,2,256],"at":[0,29,0],"color":"#525965","round":10,"finish":"matte"},
+      {"shape":"cylinder","radius":16,"height":8,"at":[-180,4,-110],"color":"#26282e","finish":"rubber","repeat":[{"count":2,"step":[360,0,0]},{"count":2,"step":[0,0,220]}]},
+      {"shape":"box","size":[44,26.9,44],"at":[170,43.45,-90],"color":"#eeeeea","round":5},
+      {"shape":"box","size":[8,50,40],"at":[201,55,0],"color":"#eeeeea","round":2}
     ]},
     {"id":"frame","name":"Frame","source":"printed","shapes":[
-      {"shape":"box","size":[20,220,130],"at":[-180,140,0],"color":"#a9b0bb"},
-      {"shape":"box","size":[70,20,130],"at":[-150,250,0],"color":"#a9b0bb"},
-      {"shape":"box","size":[20,150,90],"at":[120,105,0],"color":"#a9b0bb"},
-      {"shape":"box","size":[70,52,50],"at":[6,56,66],"color":"#a9b0bb"},
-      {"shape":"box","size":[70,52,50],"at":[6,56,-66],"color":"#a9b0bb"}
+      {"shape":"box","size":[18,220,130],"at":[-181,140,0],"color":"#a9b0bb","round":3},
+      {"shape":"box","size":[14,60,8],"at":[-165,60,-45],"color":"#a9b0bb","repeat":{"count":2,"step":[0,0,90]}},
+      {"shape":"box","size":[76,20,18],"at":[-148,250,-52],"color":"#a9b0bb","round":3,"repeat":{"count":2,"step":[0,0,104]}},
+      {"shape":"box","size":[20,152,90],"at":[120,106,0],"color":"#a9b0bb","round":3},
+      {"shape":"box","size":[70,52,50],"at":[6,56,-66],"color":"#a9b0bb","round":4,"repeat":{"count":2,"step":[0,0,132]}}
     ]},
     {"id":"hopper","name":"Ball hopper","source":"printed","shapes":[
-      {"shape":"cylinder","radiusBottom":43,"radiusTop":105,"height":90,"open":true,"at":[-130,305,0],"color":"#f7f7f4"},
-      {"shape":"cylinder","radius":105,"height":12,"open":true,"at":[-130,354,0],"color":"#f7f7f4"}
+      {"shape":"cylinder","radiusBottom":43,"radiusTop":105,"height":90,"wall":3,"at":[-130,305,0],"color":"#eeeeea"},
+      {"shape":"cylinder","radius":105,"height":12,"at":[-130,356,0],"color":"#eeeeea","wall":3},
+      {"shape":"cylinder","radius":108,"height":3,"at":[-130,362,0],"color":"#eeeeea","wall":6}
     ]},
-    {"id":"balls","name":"Tennis balls ×5","source":"supply","shapes":[
-      {"shape":"sphere","radius":33,"at":[-165,340,25],"color":"#d6ee3f"},
-      {"shape":"sphere","radius":33,"at":[-100,340,30],"color":"#d6ee3f"},
-      {"shape":"sphere","radius":33,"at":[-125,340,-40],"color":"#d6ee3f"},
-      {"shape":"sphere","radius":33,"at":[-130,384,5],"color":"#d6ee3f"},
-      {"shape":"sphere","radius":33,"at":[-130,295,0],"color":"#d6ee3f"}
+    {"id":"ball","name":"Tennis ball, next up","source":"supply","at":[-130,297,0],"shapes":[
+      {"shape":"sphere","radius":33,"at":[0,0,0],"color":"#cfe63a","finish":"rubber"}
+    ]},
+    {"id":"balls","name":"Tennis balls ×4","source":"supply","shapes":[
+      {"shape":"sphere","radius":33,"at":[-172,348,24],"color":"#cfe63a","finish":"rubber"},
+      {"shape":"sphere","radius":33,"at":[-94,348,32],"color":"#cfe63a","finish":"rubber"},
+      {"shape":"sphere","radius":33,"at":[-124,350,-46],"color":"#cfe63a","finish":"rubber"},
+      {"shape":"sphere","radius":33,"at":[-131,398,6],"color":"#cfe63a","finish":"rubber"}
+    ]},
+    {"id":"gate","name":"Ball gate","source":"printed","at":[-130,261.5,67],"shapes":[
+      {"shape":"box","size":[44,2.4,92],"at":[0,0,-42],"color":"#c8772f","round":8},
+      {"shape":"cylinder","radius":9,"height":2.4,"at":[0,0,0],"color":"#c8772f"}
     ]},
     {"id":"chute","name":"Feed chute","source":"printed","shapes":[
-      {"shape":"cylinder","radius":40,"height":110,"axis":"x","open":true,"at":[-96,208,0],"rotate":[0,0,-45],"color":"#f7f7f4"}
+      {"shape":"cylinder","radius":40,"height":110,"at":[-96,208,0],"color":"#eeeeea","axis":"x","wall":3,"rotate":[0,0,-45]},
+      {"shape":"cylinder","radius":43,"height":8,"at":[-131.4,243.4,0],"color":"#eeeeea","axis":"x","wall":6,"rotate":[0,0,-45]}
     ]},
     {"id":"barrel","name":"Barrel","source":"printed","shapes":[
-      {"shape":"cylinder","radius":43,"height":170,"axis":"x","open":true,"at":[76.49,214.56,0],"rotate":[0,0,35],"color":"#66707f"},
-      {"shape":"cylinder","radius":49,"height":16,"axis":"x","open":true,"at":[146.94,263.89,0],"rotate":[0,0,35],"color":"#f7f7f4"}
+      {"shape":"cylinder","radius":43,"height":170,"at":[76.49,214.56,0],"color":"#66707f","axis":"x","wall":4,"rotate":[0,0,35]},
+      {"shape":"cylinder","radius":48,"height":14,"at":[141.2,259.88,0],"color":"#eeeeea","axis":"x","wall":9,"rotate":[0,0,35]},
+      {"shape":"cylinder","radius":46,"height":8,"at":[19.15,174.41,0],"color":"#eeeeea","axis":"x","wall":7,"rotate":[0,0,35]}
     ]},
-    {"id":"wheels","name":"Flywheels","source":"printed","shapes":[
-      {"shape":"cylinder","radius":36,"height":26,"at":[-30,140,67],"rotate":[0,0,35],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":29,"at":[-30,140,67],"rotate":[0,0,35],"color":"#c8772f"},
-      {"shape":"cylinder","radius":36,"height":26,"at":[-30,140,-67],"rotate":[0,0,35],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":29,"at":[-30,140,-67],"rotate":[0,0,35],"color":"#c8772f"}
+    {"id":"wheelL","name":"Flywheel left","source":"printed","at":[-30,140,-67],"rotate":[0,0,35],"shapes":[
+      {"shape":"cylinder","radius":36,"height":26,"at":[0,0,0],"color":"#26282e","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":11,"height":26,"at":[0,0,0],"color":"#c8772f"},
+      {"shape":"box","size":[54,18,6],"at":[0,0,0],"color":"#c8772f","repeat":{"count":3,"turn":[0,60,0]}},
+      {"shape":"box","size":[2,24,5],"at":[35.4,0,0],"color":"#15171a","finish":"rubber","repeat":{"count":30,"turn":[0,12,0]}},
+      {"shape":"cylinder","radius":3,"height":0.6,"at":[0,13.2,0],"color":"#c9ccd1","finish":"metal"}
     ]},
-    {"id":"motors","name":"550 motors ×2","source":"bought","catalog":"motor","qty":2,"use":"Flywheels","shapes":[
-      {"shape":"cylinder","radius":19,"height":56,"at":[-1.32,99.04,67],"rotate":[0,0,35],"color":"#c6cad1"},
-      {"shape":"cylinder","radius":19.8,"height":14,"at":[-1.32,99.04,67],"rotate":[0,0,35],"color":"#26282e"},
-      {"shape":"cylinder","radius":19,"height":56,"at":[-1.32,99.04,-67],"rotate":[0,0,35],"color":"#c6cad1"},
-      {"shape":"cylinder","radius":19.8,"height":14,"at":[-1.32,99.04,-67],"rotate":[0,0,35],"color":"#26282e"}
+    {"id":"wheelR","name":"Flywheel right","source":"printed","at":[-30,140,67],"rotate":[0,0,35],"shapes":[
+      {"shape":"cylinder","radius":36,"height":26,"at":[0,0,0],"color":"#26282e","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":11,"height":26,"at":[0,0,0],"color":"#c8772f"},
+      {"shape":"box","size":[54,18,6],"at":[0,0,0],"color":"#c8772f","repeat":{"count":3,"turn":[0,60,0]}},
+      {"shape":"box","size":[2,24,5],"at":[35.4,0,0],"color":"#15171a","finish":"rubber","repeat":{"count":30,"turn":[0,12,0]}},
+      {"shape":"cylinder","radius":3,"height":0.6,"at":[0,13.2,0],"color":"#c9ccd1","finish":"metal"}
     ]},
-    {"id":"servo","name":"Gate servo","source":"bought","catalog":"servo","at":[-130,261,50],"use":"Ball gate"},
-    {"id":"esp32","name":"ESP32 DevKit","source":"bought","catalog":"esp32","at":[165,31,110],"use":"Brain"},
+    {"id":"motorL","name":"550 motor left","source":"bought","catalog":"motor","at":[11.33,112.18,-67],"rotate":[0,0,125],"use":"Flywheels"},
+    {"id":"motorR","name":"550 motor right","source":"bought","catalog":"motor","at":[11.33,112.18,67],"rotate":[0,0,125],"use":"Flywheels"},
+    {"id":"servo","name":"Gate servo","source":"bought","catalog":"servo","at":[-135.2,229,67],"use":"Ball gate"},
+    {"id":"esp32","name":"ESP32 DevKit","source":"bought","catalog":"esp32","at":[165,30,110],"use":"Brain"},
     {"id":"driver","name":"Motor driver","source":"bought","catalog":"driver","at":[86,30,104],"use":"Flywheels"},
     {"id":"battery","name":"Battery 3S","source":"bought","catalog":"battery","at":[-110,30,100],"use":"Power"},
     {"id":"buck","name":"Buck converter","source":"bought","catalog":"buck","at":[-30,30,122],"use":"Power"},
-    {"id":"tof","name":"Safety sensor","source":"bought","catalog":"tof","use":"Safety","shapes":[
-      {"shape":"box","size":[10,50,50],"at":[202,55,0],"color":"#f7f7f4"},
-      {"shape":"box","size":[3,18,25],"at":[209,60,0],"color":"#7a3fb0"},
-      {"shape":"box","size":[3,5,9],"at":[211,60,0],"color":"#26282e"}
-    ]},
+    {"id":"tof","name":"Safety sensor","source":"bought","catalog":"tof","use":"Safety","at":[205,60,0],"rotate":[0,0,-90]},
     {"id":"button","name":"Trigger button","source":"bought","catalog":"button","at":[170,30,-90],"use":"Trigger"}
   ],
   "wiring": [
@@ -75,7 +100,8 @@
     {"from":"esp32.GPIO22","to":"tof.SCL","kind":"signal","wire":"24 AWG blue"},
     {"from":"esp32.GPIO18","to":"servo.Signal","kind":"signal","wire":"24 AWG blue"},
     {"from":"esp32.GPIO27","to":"button.1","kind":"signal","wire":"24 AWG blue, other side to ground"},
-    {"from":"driver.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"16 AWG, second motor reversed so the wheels counter-rotate"},
+    {"from":"driver.M+ / M-","to":"motorL.+","kind":"power","volts":11.1,"wire":"16 AWG"},
+    {"from":"driver.M+ / M-","to":"motorR.+","kind":"power","volts":11.1,"wire":"16 AWG, reversed so the wheels counter-rotate"},
     {"from":"battery.-","to":"buck.IN-","kind":"ground","wire":"14 AWG black"},
     {"from":"battery.-","to":"driver.B-","kind":"ground","wire":"14 AWG black"},
     {"from":"buck.OUT-","to":"esp32.GND","kind":"ground","wire":"20 AWG black"},

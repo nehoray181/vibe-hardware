@@ -6,6 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { Store, UserError, PKG, catalog, catalogList } from '../src/store.js';
 import { createServer } from '../src/server.js';
 import { cartOf } from '../src/model.js';
+import { report } from '../web/sim.js';
+import { routeWires, wireList } from '../web/wires.js';
 
 const HELP = `Vibe Hardware: a local 3D workspace you share with your agent.
 
@@ -21,6 +23,8 @@ For the agent:
                                         Answer a note and mark it done (--open keeps it open)
   vibe-hardware apply-moves <project>   Write the person's moves into model.json
   vibe-hardware check <project>         Check model.json and the wiring
+  vibe-hardware simulate <project>      Power use, throw distance or drive speed as JSON
+  vibe-hardware wires <project>         Length of every wire and how much to buy
   vibe-hardware parts [--max 20] [--min 0] [--type Motion] [--search servo]
   vibe-hardware cart <project>          The shopping list as JSON
 
@@ -77,6 +81,12 @@ const commands = {
   reply() { store.reply(need(args[0], 'project'), need(args[1], 'note id'), need(args[2], 'reply text'), !o.open); console.log('Replied'); },
   'apply-moves'() { print(store.applyMoves(need(args[0], 'project'))); },
   check() { const { errors, warnings } = store.model(need(args[0], 'project')); print({ ok: !errors.length, errors, warnings }); if (errors.length) process.exitCode = 1; },
+  simulate() { const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]); print(report(model, catalog)); },
+  wires() {
+    const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]);
+    const moves = Object.fromEntries(Object.entries(store.workspace(args[0]).moves).map(([k, v]) => [k, v.by])), r = routeWires(model, catalog, moves);
+    print({ lengthsAre: 'mm along the 3D model. "cut" adds 15% slack and 20 mm at each end; "buy" is in metres', wires: r.map((x) => ({ from: model.wiring[x.i].from, to: model.wiring[x.i].to, wire: x.text, conductors: x.count, measured: Math.round(x.length), cut: x.cut, pinKnown: x.exact })), buy: wireList(r) });
+  },
   parts() {
     const w = (o.search || '').toLowerCase(), lo = o.min ? number(o.min, '--min') : 0, hi = o.max ? number(o.max, '--max') : Infinity;
     print({ pricesAre: 'samples, not live quotes', parts: catalogList.filter((p) => p.price >= lo && p.price <= hi && (!o.type || p.type.toLowerCase() === o.type.toLowerCase()) && `${p.id} ${p.name} ${p.spec} ${p.type}`.toLowerCase().includes(w)).map(({ shapes, ...p }) => p) });

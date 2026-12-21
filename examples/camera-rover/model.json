@@ -3,41 +3,75 @@
   "title": "Camera rover",
   "summary": "Drives around the house and streams video.",
   "budget": 250,
-  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1}],
+  "simulate": {
+    "label": "Simulate drive",
+    "rpm": 380,
+    "maxRpm": 380,
+    "motion": [
+      {"part":"wheelFL","ratio":-1},
+      {"part":"motorFL","ratio":1},
+      {"part":"wheelRL","ratio":-1},
+      {"part":"motorRL","ratio":1},
+      {"part":"wheelFR","ratio":-1},
+      {"part":"motorFR","ratio":-1},
+      {"part":"wheelRR","ratio":-1},
+      {"part":"motorRR","ratio":-1}
+    ],
+    "drive": {"wheelRadius":33}
+  },
+  "supplies": [
+    {"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1}
+  ],
   "parts": [
     {"id":"body","name":"Chassis","source":"printed","shapes":[
-      {"shape":"box","size":[300,20,110],"at":[0,57,0],"color":"#66707f"},
-      {"shape":"box","size":[24,28,110],"at":[162,57,0],"color":"#f7f7f4"}
+      {"shape":"box","size":[300,20,110],"at":[0,57,0],"color":"#66707f","round":12,"finish":"matte"},
+      {"shape":"box","size":[22,26,100],"at":[156,57,0],"color":"#eeeeea","round":8},
+      {"shape":"box","size":[34,18,16],"at":[-95,39,-47],"color":"#66707f","round":2,"finish":"matte","repeat":[{"count":2,"step":[190,0,0]},{"count":2,"step":[0,0,94]}]},
+      {"shape":"cylinder","radius":3,"height":5,"at":[9,69.5,-42.5],"color":"#eeeeea","repeat":[{"count":2,"step":[58,0,0]},{"count":2,"step":[0,0,49]}]}
     ]},
-    {"id":"wheels","name":"Wheels ×4","source":"printed","shapes":[
-      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[-95,33,76],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[-95,33,76],"color":"#a9b0bb"},
-      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[95,33,76],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[95,33,76],"color":"#a9b0bb"},
-      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[-95,33,-76],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[-95,33,-76],"color":"#a9b0bb"},
-      {"shape":"cylinder","radius":33,"height":26,"axis":"z","at":[95,33,-76],"color":"#26282e"},
-      {"shape":"cylinder","radius":16,"height":28,"axis":"z","at":[95,33,-76],"color":"#a9b0bb"}
+    {"id":"wheelFL","name":"Wheel front left","source":"printed","at":[95,33,-76],"shapes":[
+      {"shape":"cylinder","radius":33,"height":26,"at":[0,0,0],"color":"#26282e","axis":"z","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":24.2,"height":22,"at":[0,0,0],"color":"#a9b0bb","axis":"z","wall":3},
+      {"shape":"cylinder","radius":9,"height":24,"at":[0,0,0],"color":"#a9b0bb","axis":"z"},
+      {"shape":"box","size":[44,8,16],"at":[0,0,0],"color":"#a9b0bb","repeat":{"count":3,"turn":[0,0,60]}},
+      {"shape":"box","size":[3,5,26],"at":[32.2,0,0],"color":"#26282e","finish":"rubber","repeat":{"count":20,"turn":[0,0,18]}}
     ]},
-    {"id":"motors","name":"Gear motors ×4","source":"bought","catalog":"gearmotor","qty":4,"use":"Drive","shapes":[
-      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[-95,33,36],"color":"#c6cad1"},
-      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[95,33,36],"color":"#c6cad1"},
-      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[-95,33,-36],"color":"#c6cad1"},
-      {"shape":"cylinder","radius":12.5,"height":44,"axis":"z","at":[95,33,-36],"color":"#c6cad1"}
+    {"id":"wheelRL","name":"Wheel rear left","source":"printed","at":[-95,33,-76],"shapes":[
+      {"shape":"cylinder","radius":33,"height":26,"at":[0,0,0],"color":"#26282e","axis":"z","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":24.2,"height":22,"at":[0,0,0],"color":"#a9b0bb","axis":"z","wall":3},
+      {"shape":"cylinder","radius":9,"height":24,"at":[0,0,0],"color":"#a9b0bb","axis":"z"},
+      {"shape":"box","size":[44,8,16],"at":[0,0,0],"color":"#a9b0bb","repeat":{"count":3,"turn":[0,0,60]}},
+      {"shape":"box","size":[3,5,26],"at":[32.2,0,0],"color":"#26282e","finish":"rubber","repeat":{"count":20,"turn":[0,0,18]}}
     ]},
+    {"id":"wheelFR","name":"Wheel front right","source":"printed","at":[95,33,76],"shapes":[
+      {"shape":"cylinder","radius":33,"height":26,"at":[0,0,0],"color":"#26282e","axis":"z","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":24.2,"height":22,"at":[0,0,0],"color":"#a9b0bb","axis":"z","wall":3},
+      {"shape":"cylinder","radius":9,"height":24,"at":[0,0,0],"color":"#a9b0bb","axis":"z"},
+      {"shape":"box","size":[44,8,16],"at":[0,0,0],"color":"#a9b0bb","repeat":{"count":3,"turn":[0,0,60]}},
+      {"shape":"box","size":[3,5,26],"at":[32.2,0,0],"color":"#26282e","finish":"rubber","repeat":{"count":20,"turn":[0,0,18]}}
+    ]},
+    {"id":"wheelRR","name":"Wheel rear right","source":"printed","at":[-95,33,76],"shapes":[
+      {"shape":"cylinder","radius":33,"height":26,"at":[0,0,0],"color":"#26282e","axis":"z","wall":9,"finish":"rubber"},
+      {"shape":"cylinder","radius":24.2,"height":22,"at":[0,0,0],"color":"#a9b0bb","axis":"z","wall":3},
+      {"shape":"cylinder","radius":9,"height":24,"at":[0,0,0],"color":"#a9b0bb","axis":"z"},
+      {"shape":"box","size":[44,8,16],"at":[0,0,0],"color":"#a9b0bb","repeat":{"count":3,"turn":[0,0,60]}},
+      {"shape":"box","size":[3,5,26],"at":[32.2,0,0],"color":"#26282e","finish":"rubber","repeat":{"count":20,"turn":[0,0,18]}}
+    ]},
+    {"id":"motorFL","name":"Motor front left","source":"bought","catalog":"gearmotor","at":[95,20.5,-32],"rotate":[0,180,0],"use":"Drive"},
+    {"id":"motorRL","name":"Motor rear left","source":"bought","catalog":"gearmotor","at":[-95,20.5,-32],"rotate":[0,180,0],"use":"Drive"},
+    {"id":"motorFR","name":"Motor front right","source":"bought","catalog":"gearmotor","at":[95,20.5,32],"use":"Drive"},
+    {"id":"motorRR","name":"Motor rear right","source":"bought","catalog":"gearmotor","at":[-95,20.5,32],"use":"Drive"},
     {"id":"battery","name":"Battery 3S","source":"bought","catalog":"battery","at":[-104,67,0],"use":"Power"},
     {"id":"driverL","name":"Motor driver left","source":"bought","catalog":"driver","at":[-32,67,27],"use":"Left wheels"},
     {"id":"driverR","name":"Motor driver right","source":"bought","catalog":"driver","at":[-32,67,-27],"use":"Right wheels"},
     {"id":"pi","name":"Raspberry Pi 5","source":"bought","catalog":"pi","at":[48,72,-18],"use":"Brain"},
     {"id":"buck","name":"5 V converter","source":"bought","catalog":"buck5a","at":[46,67,40],"use":"Power"},
     {"id":"mast","name":"Camera mast","source":"printed","shapes":[
-      {"shape":"cylinder","radius":7,"height":80,"at":[128,107,0],"color":"#f7f7f4"},
-      {"shape":"box","size":[34,32,42],"at":[132,160,0],"color":"#a9b0bb"}
+      {"shape":"cylinder","radius":12,"height":4,"at":[128,69,0],"color":"#eeeeea"},
+      {"shape":"cylinder","radius":7,"height":76,"at":[128,108,0],"color":"#eeeeea"},
+      {"shape":"box","size":[30,34,38],"at":[134,160,0],"color":"#a9b0bb","round":4}
     ]},
-    {"id":"camera","name":"Camera","source":"bought","catalog":"camera","use":"Video","shapes":[
-      {"shape":"box","size":[4,24,25],"at":[151,160,0],"color":"#2e8b4f"},
-      {"shape":"cylinder","radiusBottom":8,"radiusTop":7,"height":9,"axis":"x","at":[157,160,0],"color":"#26282e"}
-    ]}
+    {"id":"camera","name":"Camera","source":"bought","catalog":"camera","use":"Video","at":[149,160,0],"rotate":[0,0,-90]}
   ],
   "wiring": [
     {"from":"battery.+","to":"buck.IN+","kind":"power","volts":11.1,"wire":"16 AWG red, 10 A fuse at the battery"},
@@ -53,8 +87,10 @@
     {"from":"pi.GPIO16","to":"driverL.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
     {"from":"pi.GPIO20","to":"driverR.R_EN + L_EN","kind":"signal","wire":"24 AWG blue"},
     {"from":"camera.CSI","to":"pi.CAM0","kind":"signal","wire":"Ribbon cable"},
-    {"from":"driverL.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"18 AWG, both left motors"},
-    {"from":"driverR.M+ / M-","to":"motors.+","kind":"power","volts":11.1,"wire":"18 AWG, both right motors"},
+    {"from":"driverL.M+ / M-","to":"motorFL.+","kind":"power","volts":11.1,"wire":"18 AWG"},
+    {"from":"driverL.M+ / M-","to":"motorRL.+","kind":"power","volts":11.1,"wire":"18 AWG"},
+    {"from":"driverR.M+ / M-","to":"motorFR.+","kind":"power","volts":11.1,"wire":"18 AWG"},
+    {"from":"driverR.M+ / M-","to":"motorRR.+","kind":"power","volts":11.1,"wire":"18 AWG"},
     {"from":"battery.-","to":"buck.IN-","kind":"ground","wire":"16 AWG black"},
     {"from":"battery.-","to":"driverL.B-","kind":"ground","wire":"16 AWG black"},
     {"from":"battery.-","to":"driverR.B-","kind":"ground","wire":"16 AWG black"},

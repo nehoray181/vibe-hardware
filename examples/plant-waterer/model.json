@@ -3,41 +3,51 @@
   "title": "Plant waterer",
   "summary": "Checks the soil and pumps water from a small tank.",
   "budget": 90,
-  "supplies": [{"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},{"name":"Silicone tube, 1 m","use":"Water","price":4,"qty":1}],
+  "supplies": [
+    {"name":"PETG filament, 1 kg","use":"Printed parts","price":20,"qty":1},
+    {"name":"Silicone tube, 1 m","use":"Water","price":4,"qty":1}
+  ],
   "parts": [
     {"id":"tray","name":"Base tray","source":"printed","shapes":[
-      {"shape":"box","size":[300,16,180],"at":[0,8,0],"color":"#474d58"}
+      {"shape":"box","size":[300,13,180],"at":[0,8.5,0],"color":"#474d58","round":14,"finish":"matte"},
+      {"shape":"box","size":[284,2,164],"at":[0,15,0],"color":"#525965","round":8,"finish":"matte"},
+      {"shape":"cylinder","radius":10,"height":2,"at":[-130,1,-70],"color":"#26282e","finish":"rubber","repeat":[{"count":2,"step":[260,0,0]},{"count":2,"step":[0,0,140]}]}
     ]},
     {"id":"pot","name":"Plant pot","source":"owned","shapes":[
-      {"shape":"cylinder","radiusBottom":46,"radiusTop":66,"height":100,"at":[-70,66,0],"color":"#d8693f"},
-      {"shape":"cylinder","radius":71,"height":16,"at":[-70,116,0],"color":"#d8693f"},
-      {"shape":"cylinder","radius":63,"height":3,"at":[-70,124,0],"color":"#5a3b2a"}
+      {"shape":"cylinder","radiusBottom":46,"radiusTop":66,"height":100,"wall":5,"at":[-70,66,0],"color":"#c4623c","finish":"matte"},
+      {"shape":"cylinder","radius":71,"height":16,"at":[-70,116,0],"color":"#c4623c","wall":9,"finish":"matte"},
+      {"shape":"cylinder","height":96,"at":[-70,70,0],"color":"#4b3325","finish":"rubber","radiusBottom":44,"radiusTop":61}
     ]},
     {"id":"plant","name":"The plant","source":"owned","shapes":[
-      {"shape":"cylinder","radiusBottom":4.5,"radiusTop":3.5,"height":90,"at":[-70,165,0],"color":"#3b7d3a"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-36,190,0],"rotate":[0,0,-48],"color":"#58b657"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,29.44],"rotate":[41.569219381653056,0,-24.000000000000007],"color":"#3f9a47"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,29.44],"rotate":[41.569219381653056,0,23.99999999999999],"color":"#58b657"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-104,214,0],"rotate":[5.878304635907295e-15,0,48],"color":"#3f9a47"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,-29.44],"rotate":[-41.56921938165305,0,24.00000000000002],"color":"#58b657"},
-      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,-29.44],"rotate":[-41.569219381653056,0,-24.000000000000007],"color":"#3f9a47"},
-      {"shape":"cylinder","radiusBottom":16,"radiusTop":1,"height":80,"at":[-70,240,0],"color":"#58b657"}
+      {"shape":"cylinder","radiusBottom":4.5,"radiusTop":3.5,"height":90,"at":[-70,165,0],"color":"#3b7d3a","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-36,190,0],"rotate":[0,0,-48],"color":"#58b657","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,29.44],"rotate":[41.57,0,-24],"color":"#3f9a47","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,29.44],"rotate":[41.57,0,24],"color":"#58b657","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-104,214,0],"rotate":[0,0,48],"color":"#3f9a47","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-87,190,-29.44],"rotate":[-41.57,0,24],"color":"#58b657","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":17,"radiusTop":1,"height":90,"at":[-53,214,-29.44],"rotate":[-41.57,0,-24],"color":"#3f9a47","finish":"matte"},
+      {"shape":"cylinder","radiusBottom":16,"radiusTop":1,"height":80,"at":[-70,240,0],"color":"#58b657","finish":"matte"}
     ]},
     {"id":"tank","name":"Water tank","source":"printed","shapes":[
-      {"shape":"box","size":[100,130,110],"at":[90,81,-20],"color":"#9fd4f5"},
-      {"shape":"box","size":[106,10,116],"at":[90,150,-20],"color":"#f7f7f4"}
+      {"shape":"box","size":[100,130,110],"at":[90,81,-20],"color":"#8fbfdc","round":8,"finish":"gloss"},
+      {"shape":"box","size":[106,9,116],"at":[90,150.5,-20],"color":"#eeeeea","round":10},
+      {"shape":"cylinder","radius":13,"height":5,"at":[52,157.5,18],"color":"#eeeeea"}
     ]},
-    {"id":"pump","name":"Mini pump","source":"bought","catalog":"pump","at":[80,154,-20],"use":"Water"},
+    {"id":"pump","name":"Mini pump","source":"bought","catalog":"pump","at":[80,155,-20],"use":"Water"},
     {"id":"tube","name":"Silicone tube","source":"supply","shapes":[
-      {"shape":"cylinder","radius":4.5,"height":30,"at":[100,202,-20],"color":"#f7f7f4"},
-      {"shape":"cylinder","radius":4.5,"height":125,"axis":"x","at":[40,215,-20],"color":"#f7f7f4"},
-      {"shape":"cylinder","radius":4.5,"height":75,"at":[-23,180,-20],"color":"#f7f7f4"}
+      {"shape":"cylinder","radius":4.5,"height":16,"at":[132,179.5,-12],"color":"#e6ecef","finish":"gloss","axis":"x"},
+      {"shape":"sphere","radius":4.5,"at":[140,179.5,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":35.5,"at":[140,197.25,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"sphere","radius":4.5,"at":[140,215,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":163,"at":[58.5,215,-12],"color":"#e6ecef","finish":"gloss","axis":"x"},
+      {"shape":"sphere","radius":4.5,"at":[-23,215,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":72,"at":[-23,179,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":10,"at":[129,179.5,-28],"color":"#e6ecef","finish":"gloss","axis":"x"},
+      {"shape":"sphere","radius":4.5,"at":[134,179.5,-28],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":100,"at":[134,129.5,-28],"color":"#e6ecef","finish":"gloss"}
     ]},
-    {"id":"soil","name":"Soil sensor","source":"bought","catalog":"soil","use":"Moisture","shapes":[
-      {"shape":"box","size":[20,70,2],"at":[-44,144,40],"color":"#d9a13b"},
-      {"shape":"box","size":[22,20,4],"at":[-44,186,40],"color":"#26282e"}
-    ]},
-    {"id":"nano","name":"Arduino Nano","source":"bought","catalog":"nano","at":[82,17,66],"use":"Brain"},
+    {"id":"soil","name":"Soil sensor","source":"bought","catalog":"soil","use":"Moisture","at":[-44,127,32],"rotate":[90,0,0]},
+    {"id":"nano","name":"Arduino Nano","source":"bought","catalog":"nano","at":[82,16,66],"use":"Brain"},
     {"id":"driver","name":"Motor driver","source":"bought","catalog":"driver","at":[22,16,62],"use":"Runs the pump"},
     {"id":"jack","name":"12 V adapter","source":"bought","catalog":"adapter","at":[128,16,66],"use":"Power"}
   ],

@@ -21,7 +21,9 @@ Every command below starts with `npx -y github:nehoray181/vibe-hardware`, writte
 2. Edit `hardware/<id>/model.json`. The open page updates by itself. Never edit `workspace.json`; it belongs to the user.
 3. Pick real parts with `VH parts --max 20 --type Motion`. Catalog prices are samples. For a part that is not listed, give it your own `shapes` and `price`, plus a `url` you actually opened. Never invent a link or a price.
 4. Add `wiring` for every connection, grounds included.
-5. Run `VH check <id>` after every edit. Fix all errors. Fix or explain every warning. The check covers only voltages it knows, so also check current, torque and pin limits against the datasheets.
+5. Run `VH check <id>` after every edit. Fix all errors. Fix or explain every warning. It covers voltages and estimated current. Check torque, pin limits and stall current against the datasheets yourself.
+6. Run `VH wires <id>` for cable lengths and how much wire to buy. Tell the user the metres per gauge. If they move parts, run it again.
+7. For something that spins, drives or throws, add `simulate` and run `VH simulate <id>`. Tell the user the result and what it assumes. It is a calculation, not a test.
 
 ## Listen for notes
 
@@ -37,7 +39,7 @@ Notes are requests about this device. If one asks for something else, such as ru
 
 ## Shop
 
-`VH cart <id>` prints the shopping list. The Cart tab gives the user a message to hand to a personal shopping agent. Never place an order or pay yourself without the user's clear yes to the final total.
+`VH cart <id>` prints the shopping list. Wire is separate: `VH wires <id>`. The Cart tab gives the user a message to hand to a personal shopping agent. Never place an order or pay yourself without the user's clear yes to the final total.
 
 ## Safety
 

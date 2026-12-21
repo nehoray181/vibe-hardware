@@ -1,4 +1,6 @@
 import { Bench } from '/bench3d.js';
+import { results, pose, launchAt, duration, flightPoint, powerBudget } from '/sim.js';
+import { routeWires, wireList } from '/wires.js';
 
 // ---- small helpers. Text always goes in as text, never as markup.
 function h(tag, props = {}, ...kids) {
@@ -16,11 +18,11 @@ function h(tag, props = {}, ...kids) {
 const $ = (id) => document.getElementById(id);
 const view = $('view');
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
-const ZERO = [0, 0, 0], SHADOW = '#d3d7dd';
+const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
 const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: false, undo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '' };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -35,6 +37,17 @@ async function change(method, what, body = {}) {
   catch (e) { ui.error = e.message; alertBar(); return false; }
 }
 
+// Every wire's path and length, worked out again only when a part or wire changed.
+let wired = { key: '', list: [] };
+function routes() {
+  const m = S.data.model, by = Object.fromEntries(Object.entries(S.data.workspace.moves).map(([k, v]) => [k, v.by])), key = JSON.stringify([m.parts, m.wiring, by]);
+  if (key !== wired.key) wired = { key, list: routeWires(m, S.cat, by).map((r) => ({ ...r, wireColor: r.color, color: WIRE(m.wiring[r.i]) })) };
+  return wired.list;
+}
+const cm = (mm) => `${Math.round(mm / 10)} cm`;
+const wireRows = () => wireList(routes().map((r) => ({ ...r, color: r.wireColor })));
+const buyText = (r) => r.buy ? `${r.buy} m` : `${r.pieces} × ${cm(r.longest)}`;
+
 const shapesOf = (p) => p.shapes || S.cat.get(p.catalog).shapes;
 const loaded = new Map();
 function loadScene(id, model) {
@@ -46,7 +59,7 @@ function loadScene(id, model) {
 let thumbs = [];
 function thumb(scene, label, opts = {}) {
   const c = h('canvas', { role: 'img', 'aria-label': label });
-  requestAnimationFrame(() => { if (c.isConnected && Bench.has(scene)) thumbs.push(Bench.view(c, { model: scene, shadow: SHADOW, yaw: 38, pitch: opts.pitch ?? 28 })); });
+  requestAnimationFrame(() => { if (c.isConnected && Bench.has(scene)) thumbs.push(Bench.view(c, { model: scene, yaw: 38, pitch: opts.pitch ?? 28 })); });
   return c;
 }
 
@@ -82,15 +95,15 @@ function buildPage() {
   view.replaceChildren(h('div', { class: 'build' },
     h('aside', { class: 'tree', 'aria-label': 'Parts' }, h('label', { for: 'project' }, 'Project'), h('select', { id: 'project', onchange: (e) => { location.hash = '#/build/' + e.target.value; } }), h('div', { id: 'tree' })),
     h('section', { class: 'stage', id: 'stagebox', 'aria-label': '3D model' }, canvas, h('div', { id: 'pins' }), h('div', { class: 'bars', id: 'bars' }), h('div', { class: 'status' }, h('span', { id: 'hint' }), h('span', { id: 'facts' }))),
-    h('aside', { class: 'side', 'aria-label': 'Properties and notes' }, h('section', { class: 'props', id: 'props' }),
+    h('aside', { class: 'side', 'aria-label': 'Properties and notes' }, h('section', { class: 'sim', id: 'simbox', 'aria-label': 'Simulation', hidden: true }), h('section', { class: 'props', id: 'props' }),
       h('section', { class: 'notes' }, h('h2', {}, 'Notes for the agent'), h('div', { id: 'notes' }),
         h('form', { class: 'new', onsubmit: addNote }, h('label', { for: 'text', id: 'notelabel' }), h('textarea', { id: 'text', rows: 3, maxlength: 4000, placeholder: 'Describe the change', onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addNote(e); } }),
           h('div', { class: 'pair' }, h('button', { class: 'btn', type: 'submit' }, 'Add note'), h('button', { class: 'btn main', type: 'button', id: 'send', onclick: () => change('POST', 'send') })))))));
   if (!Bench.has('project:' + S.id)) { buildParts(); return; }
   bench = Bench.view(canvas, {
-    model: 'project:' + S.id, shadow: SHADOW, grid: '#dcdfe5', yaw: 34, pitch: 22, fit: 1,
+    model: 'project:' + S.id, grid: '#dcdfe5', yaw: 34, pitch: 22, fit: 1,
     tool: () => ui.tool, selected: () => ui.sel, offsets,
-    cables: () => ui.cables ? (S.data.model.wiring || []).map((w) => ({ from: w.from.split('.')[0], to: w.to.split('.')[0], color: WIRE(w), thick: w.kind !== 'signal' })) : [],
+    cables: () => ui.cables ? (ui.live && wired.key ? wired.list : routes()) : null, // while a part is dragged the old paths stay
     onPick: (hit) => {
       if (!hit) return select(null);
       const at = partOf(hit.id).at || ZERO;
@@ -104,7 +117,7 @@ function buildPage() {
     },
     onDrawn: placePins,
   });
-  buildParts();
+  buildParts(); if (ui.sim) openSim();
 }
 async function setMove(part, by, undoing) {
   const from = moveOf(part).slice(); if (from.every((v, i) => v === by[i])) return;
@@ -131,7 +144,7 @@ function buildParts() {
   $('bars').replaceChildren(
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Tool' }, [['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, n]) => btn('tool-' + k, n, ui.tool === k, () => { ui.tool = k; buildParts(); }))),
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => { ui.exploded = !ui.exploded; buildParts(); }), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => { ui.cables = !ui.cables; buildParts(); }) : null,
-      btn('undo', 'Undo move', null, () => { const u = ui.undo.pop(); if (u && partOf(u.part)) setMove(u.part, u.by, true); buildParts(); }, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', null, () => bench.fire(m.simulate)) : null),
+      btn('undo', 'Undo move', null, () => { const u = ui.undo.pop(); if (u && partOf(u.part)) setMove(u.part, u.by, true); buildParts(); }, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', !!ui.sim, () => { if (ui.sim) closeSim(); else openSim(); }) : null),
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Camera' }, cam('Iso', 34, 22), cam('Front', 90, 0), cam('Side', 0, 0), cam('Top', 0, 85)));
   $('stagebox').className = 'stage ' + ui.tool;
   $('hint').textContent = { turn: 'Drag to orbit. Scroll to zoom. Click a part to select it.', move: sel ? `Drag an axis handle to move the ${sel.name}, or type a value.` : 'Click a part, then drag its handles.', note: ui.point ? 'Spot marked. Write your note on the right.' : 'Click the exact spot you want to talk about.' }[ui.tool];
@@ -140,7 +153,7 @@ function buildParts() {
   const by = sel ? moveOf(sel.id) : ZERO, c = sel && S.cat.get(sel.catalog);
   $('props').replaceChildren(h('h2', {}, sel ? sel.name : m.title), h('p', { class: 'small soft' }, sel ? ({ printed: '3D printed', bought: c ? `${c.name}. ${c.spec}` : 'Bought part', owned: 'Already yours', supply: 'Supply' }[sel.source]) : m.summary || 'Select a part to see its size and position.'),
     ...(sel && bench ? [h('div', { class: 'grid' }, h('span', { class: 'soft' }, 'Move, mm'), ['X', 'Y', 'Z'].map((n, i) => h('label', { class: 'axis' }, h('b', { class: n.toLowerCase() }, n), h('input', { id: 'move-' + n, type: 'number', step: 5, value: by[i], 'aria-label': `Move along ${n} in millimetres`, onchange: (e) => { const v = moveOf(sel.id).slice(); v[i] = Math.max(-99999, Math.min(99999, +e.target.value || 0)); setMove(sel.id, v); } }))),
-      h('span', { class: 'soft' }, 'Size, mm'), bench.size(sel.id).map((v) => h('span', { class: 'val' }, v)))] : []));
+      h('span', { class: 'soft' }, 'Size, mm'), bench.size(sel.id).map((v) => h('span', { class: 'val' }, v))), wiresOf(sel.id)] : []));
 
   $('notes').replaceChildren(...notes.map((n, i) => h('article', { class: 'note', id: 'note-' + n.id }, h('span', { class: 'pin' + (n.status === 'done' ? ' done' : '') }, i + 1), h('div', {}, h('header', {}, h('span', {}, noteName(n)), h('span', {}, STATUS[n.status])), h('p', {}, n.text), n.reply ? h('div', { class: 'reply' }, h('b', {}, 'Agent: '), n.reply) : null,
     ['draft', 'done'].includes(n.status) ? h('button', { class: 'link', onclick: () => change('DELETE', 'notes/' + n.id) }, n.status === 'draft' ? 'Delete' : 'Clear') : null))));
@@ -152,6 +165,14 @@ function buildParts() {
   if (focus && document.activeElement.id !== focus && $(focus)) $(focus).focus({ preventScroll: true });
   if (bench) { bench.explode = ui.exploded ? .8 : 0; bench.draw(); }
 }
+function wiresOf(id) {
+  const list = routes().filter((r) => r.from === id || r.to === id); if (!list.length) return null;
+  const w = S.data.model.wiring, pin = (s) => s.slice(s.indexOf('.') + 1);
+  return h('details', { class: 'cables', open: ui.showWires, ontoggle: (e) => { ui.showWires = e.target.open; } }, h('summary', {}, `${list.length} ${list.length === 1 ? 'cable' : 'cables'}`), h('ul', {}, list.map((r) => {
+    const out = r.from === id, dot = h('span', { class: 'dot' }); dot.style.background = r.color;
+    return h('li', {}, h('span', {}, dot, `${pin(out ? w[r.i].from : w[r.i].to)} to ${partOf(out ? r.to : r.from).name}`), h('span', {}, cm(r.cut)));
+  })));
+}
 function placePins(b) {
   for (const el of $('pins') ? $('pins').children : []) {
     const n = S.data.workspace.notes[el.dataset.i], p = n && partOf(n.part); if (!p) continue;
@@ -159,6 +180,53 @@ function placePins(b) {
     el.style.transform = `translate(${q[0]}px, ${q[1]}px)`;
   }
 }
+
+// ---- Simulation. The numbers come from sim.js; this only draws them.
+const SLOW = 4, SEEN = 50; // flight is played 4 times slower, wheels are drawn at 50 rpm at most
+const one = (n) => n.toFixed(1);
+function openSim() {
+  const sim = S.data.model.simulate, box = $('simbox'); if (!sim || !bench || !box) return;
+  ui.sim = { rpm: Math.min(ui.sim ? ui.sim.rpm : sim.rpm, sim.maxRpm || sim.rpm) || 0, since: null };
+  const max = sim.maxRpm || sim.rpm, facts = h('dl', {}), arc = sim.throw ? h('canvas', { id: 'arc', role: 'img', 'aria-label': 'Side view of the flight' }) : null;
+  box.replaceChildren(h('div', { class: 'between' }, h('h2', {}, sim.throw ? 'Throw' : sim.drive ? 'Drive' : 'Motion'), h('button', { class: 'link', type: 'button', onclick: closeSim }, 'Close')),
+    max ? h('label', { for: 'rpm' }, 'Wheel speed', h('output', { id: 'rpmout' })) : null,
+    max ? h('input', { id: 'rpm', type: 'range', min: Math.round(max / 20), max, step: Math.max(1, Math.round(max / 200)), value: ui.sim.rpm, oninput: (e) => { ui.sim.rpm = +e.target.value; ui.sim.since = null; bench.pose = null; numbers(); bench.draw(); $('play').textContent = 'Play'; } }) : null,
+    facts, ...(arc ? [arc] : []), h('button', { class: 'btn main wide', id: 'play', type: 'button', onclick: () => ui.sim.since === null ? play() : stopSim() }, 'Play'),
+    h('p', { class: 'small soft' }, [sim.throw && `Assumes the wheels pass on ${Math.round(sim.throw.grip * 100)}% of their speed, no wind and no spin. The flight plays ${SLOW} times slower.`, sim.drive && 'Speed without load. Carpet and weight make it slower.', max && 'Wheels are drawn slower than they turn.'].filter(Boolean).join(' ')));
+  const numbers = () => {
+    const r = ui.sim.res = results(sim, ui.sim.rpm); if ($('rpmout')) $('rpmout').textContent = `${ui.sim.rpm} rpm`;
+    const rows = r.throw ? [['Ball speed', `${one(r.throw.speed)} m/s`], ['Lands after', `${one(r.throw.range)} m`], ['Highest point', `${one(r.throw.top)} m`], ['Flight time', `${one(r.throw.seconds)} s`]] : r.drive ? [['Top speed', `${one(r.drive.speed)} m/s, ${one(r.drive.speed * 3.6)} km/h`]] : [];
+    facts.replaceChildren(...rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+    const n = r.throw ? Math.min(800, Math.round(r.throw.range * 60)) : 0;
+    bench.trace(n ? Array.from({ length: n }, (_, i) => flightPoint(r.throw.path, i / n * r.throw.seconds).map((v) => v * 1000)) : null);
+    drawArc(null);
+  };
+  box.hidden = false; numbers(); bench.pose = null; bench.draw(); buildParts();
+}
+function drawArc(t) {
+  const c = $('arc'); if (!c) return;
+  const w = c.clientWidth || 280, H = c.clientHeight || 110, k = Math.min(2, devicePixelRatio || 1), g = c.getContext('2d'), { path, range, top } = ui.sim.res.throw;
+  c.width = w * k; c.height = H * k; g.scale(k, k);
+  const step = [1, 2, 5, 10, 20, 50, 100].find((s) => range / s <= 6) || 200, scale = Math.min((w - 24) / Math.max(range, .5), (H - 30) / top), start = path[0];
+  const xy = (p) => [10 + Math.hypot(p[0] - start[1], p[2] - start[3]) * scale, H - 20 - p[1] * scale];
+  g.font = '11px "IBM Plex Sans", sans-serif'; g.fillStyle = '#555c68'; g.strokeStyle = '#c3c8d1'; g.textAlign = 'center';
+  g.beginPath(); g.moveTo(0, H - 19.5); g.lineTo(w, H - 19.5); for (let m = 0; 10 + m * scale < w - 8; m += step) { const x = Math.round(10 + m * scale) + .5; g.moveTo(x, H - 19.5); g.lineTo(x, H - 15); g.fillText(m ? m + ' m' : '0', x, H - 4); } g.stroke();
+  g.strokeStyle = '#1f5fe0'; g.lineWidth = 1.5; g.beginPath(); path.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...xy(p.slice(1)))); g.stroke();
+  g.fillStyle = '#1c1f24'; g.beginPath(); g.arc(...xy(t === null ? path[0].slice(1) : flightPoint(path, t)), 4, 0, 7); g.fill();
+}
+function play() {
+  const run = ui.sim, b = bench; run.since = performance.now(); $('play').textContent = 'Stop';
+  const frame = (now) => {
+    const m = S.data && S.data.model; if (ui.sim !== run || run.since === null || bench !== b || !m || !m.simulate || S.page !== 'build') return;
+    const real = Math.max(0, now - run.since) / 1000, go = m.simulate.throw ? launchAt(m.simulate) : Infinity, t = real < go ? real : go + (real - go) / SLOW;
+    if (t > duration(m.simulate, run.res)) { stopSim(); return; }
+    b.pose = pose(m.simulate, m, S.cat, run.res, t, real * Math.min(1, SEEN / run.rpm)); b.draw(); if (m.simulate.throw) drawArc(Math.max(0, t - go));
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function stopSim() { ui.sim.since = null; if (bench) { bench.pose = null; bench.draw(); } drawArc(null); if ($('play')) $('play').textContent = 'Play'; }
+function closeSim() { ui.sim = null; if (bench) { bench.pose = null; bench.trace(null); } if ($('simbox')) { $('simbox').hidden = true; $('simbox').replaceChildren(); } buildParts(); }
 
 // ---- Projects
 async function projectsPage() {
@@ -173,7 +241,7 @@ async function projectsPage() {
 
 // ---- Parts
 function partsPage() {
-  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Parts catalog'), h('p', {}, 'Each part has a simple 3D model at about true size. Prices are samples, not live quotes.'))),
+  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Parts catalog'), h('p', {}, 'Main sizes come from the linked source. Small details are drawn by eye, so measure the real part before you print a mount. Prices are samples, not live quotes.'))),
     h('div', { class: 'filters' }, h('div', { class: 'chips', id: 'types', role: 'group', 'aria-label': 'Type of part' }), h('div', {}, h('label', { for: 'q' }, 'Search'), h('input', { id: 'q', type: 'search', value: ui.q, placeholder: 'servo, sensor, Wi-Fi', oninput: (e) => { ui.q = e.target.value; partsList(); } })),
       ['lo', 'hi'].map((k) => h('div', {}, h('label', { for: k }, k === 'lo' ? 'From, $' : 'To, $'), h('input', { id: k, type: 'number', min: 0, value: ui.cost[k], oninput: (e) => { ui.cost[k] = +e.target.value || 0; partsList(); } })))), h('div', { class: 'cards', id: 'list' })));
   partsList();
@@ -187,7 +255,7 @@ function partsList() {
   $('list').replaceChildren(...list.map((p) => {
     if (!Bench.has('part:' + p.id)) Bench.load('part:' + p.id, [{ id: p.id, shapes: p.shapes }]);
     const text = `Use the ${p.name} (catalog id: ${p.id}) in this build.`, is = used.has(p.id), wait = asked.has(text);
-    return h('article', { class: 'card' }, thumb('part:' + p.id, '3D model of ' + p.name), h('div', {}, h('div', { class: 'between' }, h('h3', {}, p.name), h('span', {}, money(p.price))), h('p', { class: 'soft' }, p.spec),
+    return h('article', { class: 'card' }, thumb('part:' + p.id, '3D model of ' + p.name), h('div', {}, h('div', { class: 'between' }, h('h3', {}, p.name), h('span', {}, money(p.price))), h('p', { class: 'soft' }, p.spec), h('p', { class: 'small soft', title: p.sizeNote }, p.size.join(' × ') + ' mm ', p.sizeFrom ? h('a', { href: p.sizeFrom, target: '_blank', rel: 'noreferrer', 'aria-label': `Size source for ${p.name}` }, 'source') : '(typical)'),
       h('button', { class: 'btn' + (is ? ' on' : ''), disabled: is || wait || !m, onclick: () => change('POST', 'notes', { text }) }, is ? 'In the build' : wait ? 'Added to your notes' : 'Ask agent to add it')));
   }));
   if (!list.length) $('list').append(h('p', {}, 'No part matches. Widen the price range or clear the search.'));
@@ -196,16 +264,25 @@ function partsList() {
 // ---- Wiring
 function wiringPage() {
   const m = S.data.model, wires = m.wiring || [], warn = S.data.warnings.filter((w) => w.startsWith('wiring'));
+  const run = routes(), pw = powerBudget(m, S.cat), A = (mA) => (mA / 1000).toFixed(mA < 1000 ? 2 : 1) + ' A';
   const end = (s) => { const i = s.indexOf('.'); return `${partOf(s.slice(0, i)).name}, ${s.slice(i + 1)}`; };
   view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, m.title + ' wiring'), h('p', {}, 'Planned by the agent. Check it against the datasheets before you connect power.')), wires.length ? h('button', { class: 'btn', onclick: () => { ui.cables = true; location.hash = '#/build/' + S.id; } }, 'Show cables on the model') : null),
     warn.length ? h('div', { class: 'warn' }, h('b', {}, 'Voltage check found ' + (warn.length === 1 ? 'a problem' : warn.length + ' problems')), h('ul', {}, warn.map((w) => h('li', {}, w)))) : null,
-    wires.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['From', 'To', 'Carries', 'Wire'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, wires.map((w) => { const dot = h('span', { class: 'dot' }); dot.style.background = WIRE(w); return h('tr', {}, h('th', { scope: 'row' }, dot, end(w.from)), h('td', {}, end(w.to)), h('td', {}, w.kind === 'power' ? (w.volts ? w.volts + ' V' : 'Power') : w.kind === 'ground' ? 'Ground' : 'Signal'), h('td', {}, w.wire || '')); })))) : h('p', {}, 'No wiring yet. Ask your agent to plan it.')));
+    wires.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['From', 'To', 'Carries', 'Cut to', 'Wire'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, wires.map((w, i) => { const dot = h('span', { class: 'dot' }); dot.style.background = WIRE(w); return h('tr', {}, h('th', { scope: 'row' }, dot, end(w.from)), h('td', {}, end(w.to)), h('td', {}, w.kind === 'power' ? (w.volts ? w.volts + ' V' : 'Power') : w.kind === 'ground' ? 'Ground' : 'Signal'), h('td', {}, cm(run[i].cut) + (run[i].count > 1 ? ` × ${run[i].count}` : '') + (run[i].exact ? '' : ' *')), h('td', {}, w.wire || '')); })))) : h('p', {}, 'No wiring yet. Ask your agent to plan it.'),
+    wires.length ? h('section', { class: 'power' }, h('h2', {}, 'Wire to buy'), h('p', { class: 'soft' }, 'Measured along the cables in the 3D model, plus 15% slack and 2 cm at each end, rounded up to the next half metre. Move a part and the lengths change.'),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Wire', 'Pieces', 'Longest piece', 'Total needed', 'Buy'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, wireRows().map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, r.pieces), h('td', {}, cm(r.longest)), h('td', {}, cm(r.needed)), h('td', {}, h('b', {}, buyText(r)))))))),
+      run.some((r) => !r.exact) ? h('p', { class: 'small soft' }, '* The exact pin position is not known, so this length is measured from the middle of the part.') : null) : null,
+    pw.sources.length ? h('section', { class: 'power' }, h('h2', {}, 'Power use'), h('p', { class: 'soft' }, 'Estimated from typical currents, not measured. Usual means every part runs at a normal load.'),
+      pw.problems.length ? h('div', { class: 'warn' }, h('ul', {}, pw.problems.map((t) => h('li', {}, t)))) : null,
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Supply', 'Usual', 'Peak', 'Limit', 'Runs for'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, [...pw.sources, ...pw.converters].map((p) => h('tr', {}, h('th', { scope: 'row' }, `${p.name}, ${p.volts} V`), h('td', {}, A(p.usual)), h('td', {}, A(p.peak)), h('td', {}, p.max ? A(p.max) : 'Unknown'), h('td', {}, p.hours ? `about ${p.hours < 1.5 ? Math.round(p.hours * 60 / 5) * 5 + ' min' : one(p.hours) + ' h'}` : '')))))),
+      pw.stalls.length ? h('p', { class: 'small soft' }, `Not in the table: a motor that starts from rest or gets stuck briefly draws far more (${[...new Set(pw.stalls.map((x) => `${x.name}: ${x.amps} A`))].join(', ')}). Ramp the speed up slowly and keep the fuse.`) : null,
+      pw.unknown.length ? h('p', { class: 'small soft' }, `No current data for ${pw.unknown.join(', ')}.`) : null) : null));
 }
 
 // ---- Cart
 function buyMessage() {
   const c = S.data.cart, m = S.data.model, rows = c.rows.filter((r) => r.qty > 0);
-  return `Hi${ui.buyer === 'Other' ? '' : ' ' + ui.buyer}, please buy these parts for my ${m.title}:\n\n` + rows.map((r) => `${r.qty} × ${r.name}${r.spec ? ` (${r.spec})` : ''}${r.price !== null ? `, about ${money(r.price)} each` : ''}${r.url ? `\n  ${r.url}` : ''}`).join('\n') +
+  return `Hi${ui.buyer === 'Other' ? '' : ' ' + ui.buyer}, please buy these parts for my ${m.title}:\n\n` + [...rows.map((r) => `${r.qty} × ${r.name}${r.spec ? ` (${r.spec})` : ''}${r.price !== null ? `, about ${money(r.price)} each` : ''}${r.url ? `\n  ${r.url}` : ''}`), ...wireRows().map((r) => `${buyText(r)} of ${r.name}${r.gauge ? ' silicone wire' : ''}`)].join('\n') +
     `\n\n${m.budget ? `Spend at most ${money(m.budget)} including shipping. ` : ''}If a part is out of stock, suggest one with the same specs. Show me the final order and wait for my yes before you pay.`;
 }
 function cartPage() {
@@ -215,7 +292,8 @@ function cartPage() {
   const focus = document.activeElement && document.activeElement.id;
   view.replaceChildren(h('div', { class: 'cart' }, h('section', {}, h('div', { class: 'head' }, h('div', {}, h('h1', {}, m.title + ' cart'), h('p', {}, 'Built from the parts in the model. Sample prices, shipping not included.')), m.budget ? h('div', { class: 'meter' }, h('span', { class: 'between' }, h('span', {}, `${money(c.total)} of ${money(m.budget)}`), h('span', {}, over ? `${money(c.total - m.budget)} over` : `${money(m.budget - c.total)} left`)), h('div', {}, bar)) : null),
     c.unpriced ? h('p', { class: 'warn' }, `${c.unpriced} ${c.unpriced === 1 ? 'part has' : 'parts have'} no price, so the total is too low.`) : null,
-    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Part', 'Used for', 'Amount'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', class: 'end' }, 'Price'))), h('tbody', {}, c.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, r.name) : r.name), h('td', { class: 'soft' }, r.use), h('td', {}, h('div', { class: 'qty' }, step(r, -1), h('span', {}, r.qty), step(r, 1))), h('td', { class: 'end' }, r.price === null ? 'No price' : money(r.price * r.qty))))), h('tfoot', {}, h('tr', {}, h('th', { scope: 'row', colspan: 3 }, 'Total'), h('th', { class: 'end' }, money(c.total))))))),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Part', 'Used for', 'Amount'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', class: 'end' }, 'Price'))), h('tbody', {}, c.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, r.name) : r.name), h('td', { class: 'soft' }, r.use), h('td', {}, h('div', { class: 'qty' }, step(r, -1), h('span', {}, r.qty), step(r, 1))), h('td', { class: 'end' }, r.price === null ? 'No price' : money(r.price * r.qty))))), h('tfoot', {}, h('tr', {}, h('th', { scope: 'row', colspan: 3 }, 'Total'), h('th', { class: 'end' }, money(c.total)))))),
+      wireRows().length ? [h('h2', { class: 'gap' }, 'Wire'), h('p', { class: 'soft small' }, 'Lengths come from the 3D model. No price yet, so wire is not in the total.'), h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, wireRows().map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', { class: 'end' }, buyText(r)))))))] : null),
     h('aside', {}, h('h2', {}, 'Hand off to a personal agent'), h('p', { class: 'soft' }, 'Choose the agent, then send it this message.'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Personal agent' }, ['Duet', 'GrokBot', 'Muse', 'Dot', 'Other'].map((n) => h('button', { class: 'chip', id: 'buyer-' + n, 'aria-pressed': String(ui.buyer === n), onclick: () => { ui.buyer = n; ui.copied = false; cartPage(); } }, n))),
       h('div', { class: 'msg', id: 'msg' }, buyMessage()), h('button', { class: 'btn main wide', id: 'copy', onclick: async (e) => { try { await navigator.clipboard.writeText(buyMessage()); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('msg')); e.target.textContent = 'Selected. Press copy'; } } }, 'Copy message'))));
@@ -228,7 +306,9 @@ function setData(d) {
   const last = S.data && S.data.id === d.id ? S.data : null, hadModel = !!(last && last.model);
   if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; } // keep the last good model on screen
   if (last && last.model && d.model && JSON.stringify(last.model.parts) !== JSON.stringify(d.model.parts)) ui.undo = []; // the agent changed the model, old moves no longer apply
+  const simOld = last && last.model && JSON.stringify(last.model.simulate);
   S.data = d; if (d.model) loadScene(d.id, d.model);
+  if (ui.sim && d.model && S.page === 'build' && simOld !== JSON.stringify(d.model.simulate)) { if (d.model.simulate) openSim(); else closeSim(); }
   agentBar(); alertBar();
   if (!d.model) return;
   if (!hadModel) return draw();
@@ -246,7 +326,7 @@ async function route() {
   const [, page, id] = location.hash.split('/'), n = ++turn;
   ui.error = '';
   if (!PAGES[page] || !S.projects.some((p) => p.id === id)) { S.page = 'projects'; document.title = 'Vibe Hardware'; draw(); return; }
-  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], live: null });
+  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], live: null, sim: null });
   const d = await api('GET', 'projects/' + id); if (n !== turn) return;
   S.page = page; S.id = id; S.data = null; view.replaceChildren(); setData(d);
   if (!d.model) draw(); else document.title = d.model.title + ' · Vibe Hardware';

@@ -1,24 +1,36 @@
 // Reads and checks model.json, the file the agent owns. All lengths are millimetres, y is up.
+import { simErrors, powerBudget } from '../web/sim.js';
+import { pinNames } from '../web/wires.js';
+
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const vec = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,40}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const SOURCES = ['printed', 'bought', 'owned', 'supply'];
 const KINDS = ['power', 'signal', 'ground'];
+const FINISHES = ['matte', 'plastic', 'gloss', 'rubber', 'metal', 'brushed'];
+const MOST = 20000; // copies of one shape, so a typo cannot freeze the page
 
 function shapeErrors(s, where) {
   const e = [], pos = (k) => { if (!(num(s[k]) && s[k] > 0)) e.push(`${where}: "${k}" must be a number above 0`); };
   if (!s || typeof s !== 'object') return [`${where}: must be an object`];
-  if (s.shape === 'box') { if (!(vec(s.size) && s.size.every((v) => v > 0))) e.push(`${where}: "size" must be [width, height, depth] above 0`); }
+  if (s.shape === 'box') { if (!(vec(s.size) && s.size.every((v) => v > 0))) e.push(`${where}: "size" must be [width, height, depth] above 0`); if (s.round !== undefined && !(num(s.round) && s.round >= 0)) e.push(`${where}: "round" must be 0 or more`); }
   else if (s.shape === 'sphere') pos('radius');
   else if (s.shape === 'cylinder') {
     pos('height');
     if (s.radius === undefined) { pos('radiusBottom'); pos('radiusTop'); } else pos('radius');
     if (s.axis !== undefined && !['x', 'y', 'z'].includes(s.axis)) e.push(`${where}: "axis" must be x, y or z`);
+    if (s.wall !== undefined && !(num(s.wall) && s.wall > 0)) e.push(`${where}: "wall" must be a number above 0`);
   } else e.push(`${where}: "shape" must be box, cylinder or sphere`);
   if (s.at !== undefined && !vec(s.at)) e.push(`${where}: "at" must be [x, y, z]`);
   if (s.rotate !== undefined && !vec(s.rotate)) e.push(`${where}: "rotate" must be [x, y, z] degrees`);
   if (s.color !== undefined && !COLOR.test(s.color)) e.push(`${where}: "color" must look like #a1b2c3`);
+  if (s.finish !== undefined && !FINISHES.includes(s.finish)) e.push(`${where}: "finish" must be one of ${FINISHES.join(', ')}`);
+  if (s.repeat !== undefined) {
+    const rules = [].concat(s.repeat);
+    if (!rules.length || !rules.every((u) => u && Number.isInteger(u.count) && u.count > 0 && (vec(u.step) !== vec(u.turn)))) e.push(`${where}: "repeat" needs a whole "count" and either "step" or "turn" as [x, y, z]`);
+    else if (rules.reduce((n, u) => n * u.count, 1) > MOST) e.push(`${where}: "repeat" makes too many copies`);
+  }
   return e;
 }
 
@@ -45,17 +57,20 @@ export function checkModel(m, catalog) {
     if (p.shapes === undefined) { if (!catalog.has(p.catalog)) errors.push(`${w}: needs "shapes" or a "catalog" id`); }
     else if (!Array.isArray(p.shapes) || !p.shapes.length) errors.push(`${w}: "shapes" must be a list with at least one shape`);
     else p.shapes.forEach((s, k) => errors.push(...shapeErrors(s, `${w} shapes[${k}]`)));
+    if (p.pins !== undefined && !(p.pins && typeof p.pins === 'object' && Object.values(p.pins).every(vec))) errors.push(`${w}: "pins" must look like {"+": [x, y, z]}`);
+    if (p.electric !== undefined && !(p.electric && typeof p.electric === 'object' && Object.values(p.electric).every((v) => v === true || (num(v) && v >= 0)) && p.electric.converter !== 0)) errors.push(`${w}: "electric" must hold numbers`);
     if (p.source === 'bought' && !p.catalog && p.price === undefined) warnings.push(`${w}: bought, but has no "catalog" id or "price", so the cart cannot total it`);
   });
   if (m.supplies !== undefined) {
     if (!Array.isArray(m.supplies)) errors.push('"supplies" must be a list');
     else m.supplies.forEach((s, i) => { if (!s || typeof s.name !== 'string' || !num(s.price) || s.price < 0) errors.push(`supplies[${i}]: needs "name" and "price"`); });
   }
-  if (m.simulate !== undefined && !(m.simulate && vec(m.simulate.from) && vec(m.simulate.velocity))) errors.push('"simulate" needs "from" and "velocity" as [x, y, z]');
+  if (m.simulate !== undefined) errors.push(...simErrors(m.simulate, ids));
   if (m.wiring !== undefined) {
     if (!Array.isArray(m.wiring)) errors.push('"wiring" must be a list');
     else m.wiring.forEach((w, i) => checkWire(w, i, ids, catalog, errors, warnings));
   }
+  if (!errors.length) warnings.push(...powerBudget(m, catalog).problems.map((t) => 'power: ' + t));
   return { errors, warnings };
 }
 
@@ -69,6 +84,8 @@ function checkWire(w, i, ids, catalog, errors, warnings) {
   for (const [id, pin, end] of [[a, ap, w.from], [b, bp, w.to]]) if (!ids.has(id) || !pin) { errors.push(`${at}: "${end}" does not name a part and a pin`); ok = false; }
   if (!ok) return;
   const A = catalog.get(ids.get(a).catalog), B = catalog.get(ids.get(b).catalog);
+  if (w.count !== undefined && !(Number.isInteger(w.count) && w.count > 0 && w.count <= 50)) errors.push(`${at}: "count" must be a whole number above 0`);
+  for (const [part, c, pin] of [[ids.get(a), A, ap], [ids.get(b), B, bp]]) { const known = { ...(c ? c.pins : {}), ...part.pins }; if (Object.keys(known).length && !pinNames(pin).some((n) => Object.hasOwn(known, n))) warnings.push(`${at}: ${part.id} has no pin "${pin}". Its pins are ${Object.keys(known).join(', ')}`); }
   if (w.kind === 'power') {
     if (!num(w.volts)) { warnings.push(`${at}: ${w.from} to ${w.to} has no "volts"`); return; }
     const r = B && B.power && B.power[bp];

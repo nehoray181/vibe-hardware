@@ -4,7 +4,7 @@ A local 3D workspace for building physical things with an AI agent.
 
 You say what you want. Your agent models it, picks parts within your budget and plans the wiring. You look at it in 3D, drag parts around and pin notes to exact spots. The agent gets the notes and changes the model while you watch.
 
-**Early version.** The 3D workspace, notes, parts, wiring list and cart work. PCB layout, STL export and firmware do not exist yet.
+**Early version.** The 3D workspace, notes, parts, wiring list, simulation and cart work. PCB layout, STL export and firmware do not exist yet.
 
 ## Start
 
@@ -44,7 +44,9 @@ If no agent is waiting, sent notes stay queued.
 ## Good to know
 
 - The server listens on your computer only and refuses requests from other sites. The page loads its font from Google Fonts; everything else is local.
-- Catalog prices are samples, and the 3D parts are simplified shapes at about true size.
+- Catalog prices are samples. The main size of a catalog part comes from a linked page where there is one; small details are drawn by eye. Measure the real part before you print a mount for it.
+- Cable lengths follow a computed route through the 3D model, with 15% slack. Pin positions on clone boards can differ, so check a long or tight run with a string.
+- The simulation calculates throw distance, drive speed and power use from estimates. It does not check strength, collisions or heat.
 - The example projects are plans. Nobody has built or tested them. Check datasheets before you connect power.
 - The cart buys nothing. It writes a message for a shopping agent of your choice.
 
