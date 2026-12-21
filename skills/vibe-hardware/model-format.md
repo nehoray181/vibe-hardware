@@ -45,6 +45,9 @@ Give every part that moves on its own (each wheel, each motor, a gate) its own e
 - `{ "shape": "box", "size": [x, y, z] }`. `"round": 3` rounds the four upright edges.
 - `{ "shape": "cylinder", "radius": 10, "height": 40, "axis": "x" }`. `axis` is `y` unless set. Use `radiusBottom` and `radiusTop` for a cone or funnel. `"wall": 3` makes it a real tube, ring or funnel with that wall thickness.
 - `{ "shape": "sphere", "radius": 33 }`
+- `{ "shape": "plate", "height": 4, "outline": [[0, 0], [80, 0], [80, 40], [0, 60]] }`. Any flat outline of `[x, z]` points, `height` thick along `y`. To draw it as seen from the side, use `"rotate": [-90, 0, 0]`: the second number of each point then goes up.
+
+A box, a plate and a plain cylinder can have `"holes": [{ "at": [0, 0], "radius": 1.7 }, { "at": [20, 0], "size": [12, 6], "round": 2 }]`. They go all the way through along the shape's own `y` (for a cylinder, along its `axis`), measured from its center, and must stay inside the shape. Another shape that covers a hole fills it again. Use radius 1.7 for an M3 screw to pass and 1.3 for it to bite.
 
 Any shape can also have:
 
@@ -52,6 +55,14 @@ Any shape can also have:
 - `repeat`: `{ "count": 4, "step": [20, 0, 0] }` for a row, `{ "count": 6, "turn": [0, 60, 0] }` for a ring around the part's origin, or a list of two rules for a grid
 
 Model what matters for the build at true size: wall thickness, holes, mounts, clearances, shafts. Look up the size of a real part on a page you open, and do not guess it. Make parts touch what holds them; nothing should float or pass through something else. Two faces in exactly the same plane flicker, so offset one by 0.1 mm.
+
+## Printing
+
+The Export tab prints every part with `"source": "printed"`:
+
+- Shapes that touch become one piece; shapes that do not become separate pieces.
+- Shapes with `"finish": "rubber"` become their own pieces in flexible filament. Shapes with `"finish": "metal"` are left out.
+- The app chooses the side to print on and cuts what is larger than the bed. A solid box prints as a solid block, so build a tank or a cover from a floor and a box with a large hole.
 
 ## Wiring
 

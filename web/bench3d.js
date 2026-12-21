@@ -1,4 +1,6 @@
 // Small dependency-free WebGL2 viewer. Works in centimetres internally; project files are in millimetres.
+import { area, circle, roundRect, triangulate } from './polygon.js';
+
 export const Bench = (() => {
   const D = Math.PI / 180;
   const hex = (c) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) / 255) ** 2.2); // sRGB to linear
@@ -22,27 +24,53 @@ export const Bench = (() => {
 
   // ---- geometry. Every shape becomes triangles (11 floats a corner: place, normal, colour, finish) and edge lines.
   const STRIDE = 11;
-  function shapeMesh(m, group, V, L) {
-    const col = hex(m.color || '#a9b0bb'), fin = FINISH[m.finish] || FINISH.plastic, at = cm(m.at), r = m.rotate || ZERO, gr = group.rotate || ZERO, gp = cm(group.at);
+  // Every copy of a shape: where its points go and which way its directions turn.
+  // repeat: one rule or a list of rules, each {count, step} or {count, turn}
+  function copies(m, group) {
+    const at = cm(m.at), r = m.rotate || ZERO, gr = group.rotate || ZERO, gp = cm(group.at), rules = [].concat(m.repeat || []), out = [];
     const ax = (v) => m.axis === 'x' ? [v[1], -v[0], v[2]] : m.axis === 'z' ? [v[0], -v[2], v[1]] : v;
-    const emit = (turns, shift) => {
-      const dir = (v) => { let q = rot(ax(v), r); for (const t of turns) q = rot(q, t); return rot(q, gr); };
-      const place = (v) => { let q = add(rot(ax(v), r), at); for (const t of turns) q = rot(q, t); return add(rot(add(q, shift), gr), gp); };
-      const tri = (a, b, c, na, nb, nc) => { for (const [p, n] of [[a, na], [b, nb], [c, nc]]) V.push(...place(p), ...norm(dir(n)), ...col, ...fin); };
-      const quad = (a, b, c, d, na, nb, nc, nd) => { tri(a, b, c, na, nb, nc); tri(a, c, d, na, nc, nd); };
-      const line = (a, b) => { if (L) L.push(...place(a), 0, 1, 0, ...col, 0, 0, ...place(b), 0, 1, 0, ...col, 0, 0); };
-      if (m.shape === 'box') boxMesh(cm(m.size), (m.round || 0) / 10, quad, tri, line);
-      else if (m.shape === 'sphere') ballMesh(m.radius / 10, quad);
-      else cylMesh((m.radiusBottom ?? m.radius) / 10, (m.radiusTop ?? m.radius) / 10, m.height / 10, (m.wall || 0) / 10, m.open, quad, tri, line);
-    };
-    // repeat: one rule or a list of rules, each {count, step} or {count, turn}
-    const rules = [].concat(m.repeat || []);
     const walk = (i, turns, shift) => {
-      if (i === rules.length) { emit(turns, shift); return; }
+      if (i === rules.length) {
+        out.push({ dir: (v) => { let q = rot(ax(v), r); for (const t of turns) q = rot(q, t); return rot(q, gr); },
+          place: (v) => { let q = add(rot(ax(v), r), at); for (const t of turns) q = rot(q, t); return add(rot(add(q, shift), gr), gp); } });
+        return;
+      }
       const u = rules[i];
       for (let k = 0; k < u.count; k++) walk(i + 1, u.turn ? [...turns, u.turn.map((v) => v * k)] : turns, u.step ? add(shift, cm(u.step.map((v) => v * k))) : shift);
     };
-    walk(0, [], ZERO);
+    walk(0, [], ZERO); return out;
+  }
+  // fine: more facets, for printing
+  function copyMesh(m, { dir, place }, V, L, fine) {
+    const col = hex(m.color || '#a9b0bb'), fin = FINISH[m.finish] || FINISH.plastic;
+    const tri = (a, b, c, na, nb, nc) => { for (const [p, n] of [[a, na], [b, nb], [c, nc]]) V.push(...place(p), ...norm(dir(n)), ...col, ...fin); };
+    const quad = (a, b, c, d, na, nb, nc, nd) => { tri(a, b, c, na, nb, nc); tri(a, c, d, na, nc, nd); };
+    const line = (a, b) => { if (L) L.push(...place(a), 0, 1, 0, ...col, 0, 0, ...place(b), 0, 1, 0, ...col, 0, 0); };
+    const flat = profile(m, fine);
+    if (flat) prismMesh(flat, m, tri, quad, line);
+    else if (m.shape === 'box') boxMesh(cm(m.size), (m.round || 0) / 10, quad, tri, line);
+    else if (m.shape === 'sphere') ballMesh(m.radius / 10, quad, fine);
+    else cylMesh((m.radiusBottom ?? m.radius) / 10, (m.radiusTop ?? m.radius) / 10, m.height / 10, (m.wall || 0) / 10, m.open, quad, tri, line, fine);
+  }
+  const around = (mm, fine) => fine ? Math.max(24, Math.min(144, Math.ceil(Math.PI / Math.acos(1 - Math.min(.9, .04 / mm)) / 4) * 4)) : mm < 1.2 ? 8 : mm < 4 ? 16 : mm < 15 ? 28 : 48;
+  // The outline of a plate, or of a box or cylinder with holes, in mm. Null for shapes that need none.
+  function profile(m, fine) {
+    if (m.shape !== 'plate' && !(m.holes || []).length) return null;
+    const outline = m.shape === 'plate' ? m.outline : m.shape === 'box' ? roundRect([0, 0], m.size[0], m.size[2], m.round || 0, fine ? 10 : 6) : circle([0, 0], m.radius, around(m.radius, fine));
+    const holes = (m.holes || []).map((h) => h.outline ? h.outline : h.radius ? circle(h.at, h.radius, around(h.radius, fine)) : roundRect(h.at, h.size[0], h.size[1], h.round || 0, fine ? 8 : 4));
+    return { outline, holes };
+  }
+  function prismMesh({ outline, holes }, m, tri, quad, line) {
+    const y = (m.shape === 'box' ? m.size[1] : m.height) / 20, at = (p, h) => [p[0] / 10, h, p[1] / 10], U = [0, 1, 0], W = [0, -1, 0];
+    for (const [a, b, c] of triangulate(outline, holes)) { tri(at(a, y), at(b, y), at(c, y), U, U, U); tri(at(a, -y), at(b, -y), at(c, -y), W, W, W); }
+    [outline, ...holes].forEach((p, k) => {
+      const s = (area(p) > 0 ? 1 : -1) * (k ? -1 : 1), n = p.map((a, i) => { const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l * s, 0, -(b[0] - a[0]) / l * s]; });
+      p.forEach((a, i) => {
+        const j = (i + 1) % p.length, b = p[j], soft = (x, z) => dot(x, z) > .8 ? norm(add(x, z)) : z, na = soft(n[(i + p.length - 1) % p.length], n[i]), nb = soft(n[j], n[i]);
+        quad(at(a, -y), at(b, -y), at(b, y), at(a, y), na, nb, nb, na);
+        line(at(a, y), at(b, y)); line(at(a, -y), at(b, -y)); if (dot(n[(i + p.length - 1) % p.length], n[i]) <= .8) line(at(a, -y), at(a, y));
+      });
+    });
   }
   function boxMesh([w, h, d], round, quad, tri, line) {
     const x = w / 2, y = h / 2, z = d / 2, R = Math.min(round, x, z);
@@ -65,8 +93,8 @@ export const Bench = (() => {
       line([a[0], y, a[1]], [b[0], y, b[1]]); line([a[0], -y, a[1]], [b[0], -y, b[1]]);
     });
   }
-  function cylMesh(r1, r2, H, wall, open, quad, tri, line) {
-    const h = H / 2, big = Math.max(r1, r2), S = big < .12 ? 8 : big < .4 ? 14 : big < 1.5 ? 28 : 48, sl = (r1 - r2) / H;
+  function cylMesh(r1, r2, H, wall, open, quad, tri, line, fine) {
+    const h = H / 2, S = around(Math.max(r1, r2) * 10, fine), sl = (r1 - r2) / H;
     for (let k = 0; k < S; k++) {
       const a = k / S * 2 * Math.PI, b = (k + 1) / S * 2 * Math.PI, A = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)];
       const p = (q, r, y) => [q[0] * r, y, q[1] * r], n = (q, s) => [q[0] * s, sl * s, q[1] * s], U = [0, 1, 0], W = [0, -1, 0];
@@ -80,14 +108,18 @@ export const Bench = (() => {
       } else if (!open) { tri([0, h, 0], p(A, r2, h), p(B, r2, h), U, U, U); tri([0, -h, 0], p(A, r1, -h), p(B, r1, -h), W, W, W); }
     }
   }
-  function ballMesh(q, quad) {
-    const R = q < .4 ? 8 : 20, S = R * 2, pt = (i, j) => { const a = i / R * Math.PI, b = j / S * 2 * Math.PI; return [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; };
+  function ballMesh(q, quad, fine) {
+    const R = fine ? 32 : q < .4 ? 8 : 20, S = R * 2, pt = (i, j) => { const a = i / R * Math.PI, b = j / S * 2 * Math.PI; return [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; };
     for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const n = [pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)]; quad(...n.map((v) => mul(v, q)), ...n); }
   }
-  const smallest = (m) => m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
+  const smallest = (m) => m.shape === 'plate' ? m.height * 2 : m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
   function buildMesh(shapes, group) {
-    const V = [], L = []; for (const s of shapes) shapeMesh(s, group, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
+    const V = [], L = []; for (const s of shapes) for (const c of copies(s, group)) copyMesh(s, c, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
     return { V: new Float32Array(V), L: new Float32Array(L) };
+  }
+  // Each shape and copy on its own, in mm, with its place as three axes and an origin. For printing.
+  function solids(shapes) {
+    return shapes.flatMap((m) => copies(m, {}).map((c) => { const V = []; copyMesh(m, c, V, null, true); return { shape: m, V, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(c.dir), at: mul(c.place(ZERO), 10) }; }));
   }
   function bounds(list) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -155,11 +187,12 @@ export const Bench = (() => {
 
   // ---- scenes
   const cache = new Map(), built = (id) => cache.get(id);
-  // Register or replace a scene. parts: [{id, shapes, at, rotate}] in mm.
+  // Register or replace a scene. parts: [{id, shapes, at, rotate}] in mm, or {id, mesh} with a finished mesh in cm.
   // Shapes marked "moving" (a shaft, a servo horn) turn on their own; without any, the whole part turns.
   function load(id, list) {
     const old = cache.get(id); if (old) for (const p of old.parts) for (const m of [p.fixed, p.moving]) if (m) { drop(m.V); drop(m.L); }
     const parts = list.map((p) => {
+      if (p.mesh) return { id: p.id, at: ZERO, rotate: ZERO, fixed: p.mesh, moving: null, box: bounds([p.mesh.V]) };
       const mv = p.shapes.filter((s) => s.moving), fixed = buildMesh(p.shapes.filter((s) => !s.moving), p), moving = mv.length ? buildMesh(mv, p) : null;
       return { id: p.id, at: cm(p.at), rotate: p.rotate || ZERO, fixed, moving, box: bounds(moving ? [fixed.V, moving.V] : [fixed.V]) };
     });
@@ -192,7 +225,7 @@ export const Bench = (() => {
   }
 
   // One view = one 2D canvas; all views share one WebGL context.
-  // o: {model, yaw, pitch, zoom, ground, grid, tool(), offsets(), selected(), cables(), onPick, onMove, onDrawn}
+  // o: {model, yaw, pitch, zoom, ground, grid, tool(), offsets(), selected(), hidden(), cables(), onPick, onMove, onDrawn}
   function view(cv, o) {
     boot();
     const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, model: o.model, pose: null, line: null };
@@ -221,6 +254,7 @@ export const Bench = (() => {
       const d = norm(add(add(mul(cam.right, (x / cam.W * 2 - 1) * cam.f * cam.a), mul(cam.up, (1 - y / cam.H * 2) * cam.f)), mul(cam.back, -1)));
       let best = null;
       for (const q of built(v.model).parts) {
+        if (o.hidden && o.hidden().has(q.id)) continue;
         const e = sub(cam.eye, off(q)); // skip parts whose bounding box the ray misses
         let t0 = 0, t1 = 1e9; for (let k = 0; k < 3; k++) { const i = 1 / (d[k] || 1e-9), a = (q.box.lo[k] - e[k]) * i, b = (q.box.hi[k] - e[k]) * i; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
         if (t0 > t1) continue;
@@ -258,7 +292,8 @@ export const Bench = (() => {
       if (dead) { g2.font = 16 * dpr + 'px sans-serif'; g2.fillText('3D needs WebGL 2 in this browser', 20 * dpr, 40 * dpr); return; }
       if (glc.width < w || glc.height < h) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); }
       const g = built(v.model), sel = o.selected && o.selected(), still = shift(ZERO), draws = [];
-      for (const p of g.parts) { const [a, b] = mats(p); draws.push([p.fixed, a, p.id === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
+      const gone = o.hidden ? o.hidden() : null;
+      for (const p of g.parts) { if (gone && gone.has(p.id)) continue; const [a, b] = mats(p); draws.push([p.fixed, a, p.id === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
       for (const V of cables()) draws.push([{ V }, still, false]);
       // what the light sees
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(depth.prog); gl.uniformMatrix4fv(depth.S, false, cam.S);
@@ -275,7 +310,7 @@ export const Bench = (() => {
       gl.disable(gl.BLEND); gl.depthMask(true);
       for (const [m, T, on] of draws) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), on ? .7 : 0]); put(m.V, gl.TRIANGLES); }
       gl.enable(gl.BLEND); gl.depthMask(false);
-      for (const [m, T] of draws) if (m.L) { gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0005); put(m.L, gl.LINES); }
+      for (const [m, T] of draws) if (m.L) { gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0002); put(m.L, gl.LINES); }
       if (v.line) { gl.uniformMatrix4fv(U.T, false, still); pass(1, [...hex('#1f5fe0'), .9]); put(v.line, gl.LINES); }
       gl.disable(gl.BLEND); gl.depthMask(true);
       g2.drawImage(glc, 0, glc.height - h, w, h, 0, 0, w, h);
@@ -309,7 +344,7 @@ export const Bench = (() => {
         if (!d) return; const [x, y] = xy(e), k = d; d = null;
         if (k.axis != null) { if (k.now) o.onMove(k.z.id, k.now, true); } else if (Math.hypot(x - k.x0, y - k.y0) < 5 && e.type === 'pointerup') o.onPick(v.pick(x, y));
       };
-      cv.addEventListener('wheel', (e) => { e.preventDefault(); v.zoom = Math.max(.15, Math.min(8, v.zoom * Math.exp(-e.deltaY * .0015))); v.draw(); }, { passive: false });
+      if (o.wheel !== false) cv.addEventListener('wheel', (e) => { e.preventDefault(); v.zoom = Math.max(.15, Math.min(8, v.zoom * Math.exp(-e.deltaY * .0015))); v.draw(); }, { passive: false });
       cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     }
     // dashed line through points in mm, or null to remove it
@@ -321,5 +356,5 @@ export const Bench = (() => {
   }
   // overall size of a list of shapes in mm, used by tests
   const measure = (shapes, group = {}) => { const b = bounds([buildMesh(shapes, group).V]); return { lo: mul(b.lo, 10), hi: mul(b.hi, 10), size: mul(sub(b.hi, b.lo), 10) }; };
-  return { view, load, measure, mesh: buildMesh, rotate: rot, STRIDE, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
+  return { view, load, measure, mesh: buildMesh, solids, profile, hex, rotate: rot, STRIDE, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
 })();

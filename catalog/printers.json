@@ -1,0 +1,23 @@
+{
+  "note": "Build volume in mm as the linked maker page states it. Slicers may keep a small corner of the bed free.",
+  "common": { "id": "common", "name": "Common size", "bed": [220, 220, 250] },
+  "printers": [
+    { "id": "bambu-a1-mini", "name": "Bambu Lab A1 mini", "bed": [180, 180, 180], "from": "https://bambulab.com/hu/a1-mini/tech-specs" },
+    { "id": "bambu-a1", "name": "Bambu Lab A1", "bed": [256, 256, 256], "from": "https://bambulab.com/en/a1/tech-specs" },
+    { "id": "bambu-p1s", "name": "Bambu Lab P1S", "bed": [256, 256, 256], "from": "https://us.store.bambulab.com/products/p1s" },
+    { "id": "bambu-p2s", "name": "Bambu Lab P2S", "bed": [256, 256, 256], "from": "https://bambulab.com/en/p2s/specs" },
+    { "id": "bambu-x1c", "name": "Bambu Lab X1 Carbon", "bed": [256, 256, 256], "from": "https://public-cdn.bambulab.com/store/X1-Carbon%20tech%20specs.pdf" },
+    { "id": "bambu-h2d", "name": "Bambu Lab H2D, one nozzle", "bed": [325, 320, 325], "from": "https://bambulab.com/en/h2d/tech-specs" },
+    { "id": "creality-ender3-v3-se", "name": "Creality Ender-3 V3 SE", "bed": [220, 220, 250], "from": "https://www.creality.com/support/creality-ender-3-v3-se" },
+    { "id": "creality-ender3-v3-ke", "name": "Creality Ender-3 V3 KE", "bed": [220, 220, 240], "from": "https://www.creality.com/support/creality-ender-3-v3-ke" },
+    { "id": "creality-k1", "name": "Creality K1", "bed": [220, 220, 250], "from": "https://www.creality.com/support/creality-k1-3d-printer" },
+    { "id": "creality-k1-max", "name": "Creality K1 Max", "bed": [300, 300, 300], "from": "https://store.creality.com/eu/products/k1-max-ai-fast-3d-printer-turkey" },
+    { "id": "elegoo-centauri-carbon", "name": "Elegoo Centauri Carbon", "bed": [256, 256, 256], "from": "https://www.elegoo.com/products/centauri-carbon" },
+    { "id": "elegoo-neptune-4-pro", "name": "Elegoo Neptune 4 Pro", "bed": [225, 225, 265], "from": "https://www.elegoo.com/products/elegoo-neptune-4-pro-fdm-3d-printer" },
+    { "id": "flashforge-ad5m-pro", "name": "Flashforge Adventurer 5M Pro", "bed": [220, 220, 220], "from": "https://uk.flashforge.com/products/adventurer-5m-pro-3d-printer" },
+    { "id": "prusa-mini", "name": "Prusa MINI+", "bed": [180, 180, 180], "from": "https://www.prusa3d.com/en/product/original-prusa-mini-kit-2/" },
+    { "id": "prusa-mk4s", "name": "Prusa MK4S", "bed": [250, 210, 220], "from": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-kit/" },
+    { "id": "prusa-core-one", "name": "Prusa CORE One+", "bed": [250, 220, 270], "from": "https://www.prusa3d.com/p/3d-printers/for-makers/prusa-core-one/" },
+    { "id": "prusa-xl", "name": "Prusa XL", "bed": [360, 360, 360], "from": "https://www.prusa3d.com/p/3d-printers/for-makers/original-prusa-xl/" }
+  ]
+}

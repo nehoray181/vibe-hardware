@@ -6,6 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { Store, UserError, PKG, catalog, catalogList } from '../src/store.js';
 import { createServer } from '../src/server.js';
 import { cartOf } from '../src/model.js';
+import { exportFile, printPlan } from '../src/export.js';
+import { filament } from '../web/print.js';
 import { report } from '../web/sim.js';
 import { routeWires, wireList } from '../web/wires.js';
 
@@ -25,6 +27,8 @@ For the agent:
   vibe-hardware check <project>         Check model.json and the wiring
   vibe-hardware simulate <project>      Power use, throw distance or drive speed as JSON
   vibe-hardware wires <project>         Length of every wire and how much to buy
+  vibe-hardware print <project>         How many prints on the person's printer, and what is on each
+  vibe-hardware export <project> [file] Write everything.zip, or one file such as plate-1.3mf, here
   vibe-hardware parts [--max 20] [--min 0] [--type Motion] [--search servo]
   vibe-hardware cart <project>          The shopping list as JSON
 
@@ -86,6 +90,17 @@ const commands = {
     const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]);
     const moves = Object.fromEntries(Object.entries(store.workspace(args[0]).moves).map(([k, v]) => [k, v.by])), r = routeWires(model, catalog, moves);
     print({ lengthsAre: 'mm along the 3D model. "cut" adds 15% slack and 20 mm at each end; "buy" is in metres', wires: r.map((x) => ({ from: model.wiring[x.i].from, to: model.wiring[x.i].to, wire: x.text, conductors: x.count, measured: Math.round(x.length), cut: x.cut, pinKnown: x.exact })), buy: wireList(r) });
+  },
+  print() {
+    const v = store.view((store.need(need(args[0], 'project')), args[0])), setup = store.printer(); if (!v.model) throw new UserError(v.errors[0]);
+    const p = printPlan(v, setup), r = Math.round;
+    print({ printer: { name: setup.name, bed: setup.bed, chosenByPerson: setup.chosen, flexibleFilament: setup.flex }, prints: p.plates.length, filament: filament(v.model, p.grams).map(({ name, grams, listed }) => ({ name, aboutGrams: grams, inShoppingList: listed })), tooBig: p.tooBig, cutToFit: p.cut,
+      plates: p.plates.map((pl) => ({ n: pl.n, filament: pl.kind, aboutGrams: r(pl.grams), pieces: pl.items.map((i) => ({ part: i.part, name: i.name, size: i.size.map(r), supports: i.supports })) })) });
+  },
+  export() {
+    const v = store.view((store.need(need(args[0], 'project')), args[0])), name = args[1] || 'everything.zip'; if (!v.model) throw new UserError(v.errors[0]);
+    const f = exportFile(v, store.printer(), name); if (!f) throw new UserError(`No file "${name}". Try everything.zip, shopping-list.csv, wiring.csv, plate-1.3mf or plate-1.stl`);
+    const to = `${args[0]}-${name}`; fs.writeFileSync(to, f.body); console.log(to);
   },
   parts() {
     const w = (o.search || '').toLowerCase(), lo = o.min ? number(o.min, '--min') : 0, hi = o.max ? number(o.max, '--max') : Infinity;

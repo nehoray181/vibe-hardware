@@ -3,7 +3,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PKG, PROJECT_ID, UserError, catalog, catalogList } from './store.js';
+import { PKG, PROJECT_ID, UserError, catalogList, printers } from './store.js';
+import { exportFile } from './export.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -39,13 +40,19 @@ export function createServer(store) {
   async function api(req, res, parts) {
     const json = (v, status = 200) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(v)); };
     const [a, id, what, key] = parts, m = req.method;
-    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, agent: agent() });
+    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, printers, printer: store.printer(), agent: agent() });
+    if (m === 'PUT' && a === 'printer') { store.setPrinter(await body(req)); emit('printer', store.printer()); return json(store.printer()); }
     if (m === 'GET' && a === 'events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('retry: 1000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (a !== 'projects' || !PROJECT_ID.test(id || '') || !store.ids().includes(id)) return json({ error: 'Not found' }, 404);
     if (m === 'GET' && !what) return json(store.view(id));
+    if (m === 'GET' && what === 'export') {
+      const v = store.view(id); if (!v.model) throw new UserError('Fix model.json first');
+      const f = exportFile(v, store.printer(), key); if (!f) return json({ error: 'Not found' }, 404);
+      res.writeHead(200, { 'content-type': f.type, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${id}-${key}"` }); res.end(f.body); return;
+    }
     if (m === 'GET') return json({ error: 'Not found' }, 404);
     const b = await body(req);
     const { model } = store.model(id), known = (p) => model && model.parts.some((x) => x.id === p);

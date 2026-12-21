@@ -4,7 +4,7 @@ A local 3D workspace for building physical things with an AI agent.
 
 You say what you want. Your agent models it, picks parts within your budget and plans the wiring. You look at it in 3D, drag parts around and pin notes to exact spots. The agent gets the notes and changes the model while you watch.
 
-**Early version.** The 3D workspace, notes, parts, wiring list, simulation and cart work. PCB layout, STL export and firmware do not exist yet.
+**Early version.** The 3D workspace, notes, parts, wiring list, simulation, cart and export work. PCB layout and firmware do not exist yet, so a finished build still needs its own code.
 
 ## Start
 
@@ -20,7 +20,7 @@ npx -y github:nehoray181/vibe-hardware serve
 
 Open http://localhost:4242. `init` adds three example projects to `hardware/` and a skill to `.claude/skills/`. Then tell your agent:
 
-> Build a ball launcher for my dog, under $150. Use Vibe Hardware.
+> Build a ball launcher for my dog, under $170. Use Vibe Hardware.
 
 An agent that does not read `.claude/skills/` can be pointed at [SKILL.md](skills/vibe-hardware/SKILL.md). It only needs to edit files and run commands.
 
@@ -34,12 +34,24 @@ An agent that does not read `.claude/skills/` can be pointed at [SKILL.md](skill
 
 If no agent is waiting, sent notes stay queued.
 
+## Export
+
+The Export tab gives you everything you need outside the app. No agent is involved.
+
+- **Shopping list:** a CSV with parts, amounts and metres of wire per gauge, plus a list with the length of every wire.
+- **3D printing:** choose your printer or type a bed size. The app turns each piece to its best side, arranges the pieces on the bed and shows how many prints it takes. Each print downloads as 3MF or STL.
+- Pieces larger than the bed are cut into flat sections to glue, unless you turn that off. Rubber parts go on their own prints for flexible filament.
+- **Download everything** puts all of it in one zip.
+
+The number of prints comes from a fast packing method, so your slicer may fit a little more. Always check a plate in the slicer before you print.
+
 ## Files
 
 | File | Who writes it |
 |---|---|
 | `hardware/<id>/model.json` | The agent: parts, shapes, wiring ([format](skills/vibe-hardware/model-format.md)) |
 | `hardware/<id>/workspace.json` | The workspace: your notes, moves and cart changes |
+| `hardware/settings.json` | The workspace: your printer |
 
 ## Good to know
 
@@ -52,7 +64,6 @@ If no agent is waiting, sent notes stay queued.
 
 ## Next
 
-- Printable STL export
 - Wiring diagram, next to the list
 - PCB layout with order files for a board house
 - Cart links that open without the app

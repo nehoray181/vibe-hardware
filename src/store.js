@@ -13,8 +13,12 @@ const catalogFile = JSON.parse(fs.readFileSync(path.join(PKG, 'catalog/parts.jso
 export const catalog = new Map(catalogFile.parts.map((p) => [p.id, p]));
 export const catalogList = catalogFile.parts;
 
+const printerFile = JSON.parse(fs.readFileSync(path.join(PKG, 'catalog/printers.json'), 'utf8'));
+export const printers = [printerFile.common, ...printerFile.printers];
+
 export class UserError extends Error {}
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const goodBed = (b) => Array.isArray(b) && b.length === 3 && b.every((v) => typeof v === 'number' && v >= 50 && v <= 2000);
 const stat = (f) => { try { const s = fs.statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return ''; } };
 
 export function writeJson(file, data) {
@@ -79,6 +83,18 @@ export class Store {
   view(id) {
     const { model, errors, warnings } = this.model(id), workspace = this.workspace(id);
     return { id, model, errors, warnings, workspace, cart: model ? cartOf(model, catalog, workspace.cart) : null };
+  }
+
+  // The person's printer, shared by all projects. Kept in settings.json next to them.
+  printer() {
+    let s = {}; try { s = JSON.parse(fs.readFileSync(path.join(this.root, 'settings.json'), 'utf8')).print || {}; } catch { /* nothing chosen yet */ }
+    const known = printers.find((p) => p.id === s.printer), own = s.printer === 'custom' && goodBed(s.bed), p = known || (own ? { id: 'custom', name: 'My printer', bed: s.bed } : printers[0]);
+    return { id: p.id, name: p.name, bed: p.bed, chosen: !!(known || own), flex: s.flex !== false, cut: s.cut !== false };
+  }
+  setPrinter({ printer, bed, flex, cut }) {
+    if (printer === 'custom' ? !goodBed(bed) : !printers.some((p) => p.id === printer)) throw new UserError('Choose a printer, or give a bed size from 50 to 2000 mm');
+    fs.mkdirSync(this.root, { recursive: true }); const f = path.join(this.root, 'settings.json'); let all = {}; try { all = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* new file */ }
+    writeJson(f, { ...all, print: { printer, ...(printer === 'custom' ? { bed } : {}), flex: flex !== false, cut: cut !== false } });
   }
 
   // ---- the person's side

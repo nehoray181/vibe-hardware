@@ -1,6 +1,8 @@
 // Reads and checks model.json, the file the agent owns. All lengths are millimetres, y is up.
 import { simErrors, powerBudget } from '../web/sim.js';
 import { pinNames } from '../web/wires.js';
+import { Bench } from '../web/bench3d.js';
+import { area, contains, toEdge } from '../web/polygon.js';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const vec = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
@@ -10,6 +12,30 @@ const SOURCES = ['printed', 'bought', 'owned', 'supply'];
 const KINDS = ['power', 'signal', 'ground'];
 const FINISHES = ['matte', 'plastic', 'gloss', 'rubber', 'metal', 'brushed'];
 const MOST = 20000; // copies of one shape, so a typo cannot freeze the page
+
+const pair = (v) => Array.isArray(v) && v.length === 2 && v.every(num);
+// One outline that never touches itself.
+function loop(p) {
+  if (!Array.isArray(p) || p.length < 3 || p.length > 2000 || !p.every(pair) || Math.abs(area(p)) < 1e-6) return false;
+  const turn = (o, a, b) => Math.sign((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])), n = p.length;
+  if (p.some((a, i) => Math.hypot(a[0] - p[(i + 1) % n][0], a[1] - p[(i + 1) % n][1]) < 1e-3)) return false;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (!i && j === n - 1) continue; const [a, b, c, d] = [p[i], p[i + 1], p[j], p[(j + 1) % n]]; if (turn(a, b, c) !== turn(a, b, d) && turn(c, d, a) !== turn(c, d, b)) return false; }
+  return true;
+}
+// Holes must lie inside the shape and apart from each other, or there is no solid left to print.
+function holeErrors(s, where) {
+  if (!Array.isArray(s.holes)) return [`${where}: "holes" must be a list`];
+  if (s.shape === 'sphere') return [`${where}: a sphere cannot have "holes"`];
+  const good = (h) => h && (h.outline ? loop(h.outline) : pair(h.at) && (h.radius !== undefined ? num(h.radius) && h.radius > 0 : pair(h.size) && h.size.every((v) => v > 0)) && (h.round === undefined || (num(h.round) && h.round >= 0)));
+  const bad = s.holes.findIndex((h) => !good(h)); if (bad >= 0) return [`${where}: holes[${bad}] needs "at": [x, z] with "radius" or "size": [x, z], or an "outline"`];
+  if (s.shape === 'plate' ? !loop(s.outline) : s.shape === 'box' ? !vec(s.size) : !num(s.radius)) return []; // reported already
+  const { outline, holes } = Bench.profile(s), e = [];
+  holes.forEach((h, i) => {
+    if (!h.every((q) => contains(outline, q) && toEdge(outline, q) > .05) || outline.some((q) => contains(h, q))) e.push(`${where}: holes[${i}] reaches the edge of the shape`);
+    holes.slice(0, i).forEach((g, k) => { if (h.some((q) => contains(g, q) || toEdge(g, q) < .05) || g.some((q) => contains(h, q) || toEdge(h, q) < .05)) e.push(`${where}: holes[${k}] and holes[${i}] touch`); });
+  });
+  return e;
+}
 
 function shapeErrors(s, where) {
   const e = [], pos = (k) => { if (!(num(s[k]) && s[k] > 0)) e.push(`${where}: "${k}" must be a number above 0`); };
@@ -21,7 +47,12 @@ function shapeErrors(s, where) {
     if (s.radius === undefined) { pos('radiusBottom'); pos('radiusTop'); } else pos('radius');
     if (s.axis !== undefined && !['x', 'y', 'z'].includes(s.axis)) e.push(`${where}: "axis" must be x, y or z`);
     if (s.wall !== undefined && !(num(s.wall) && s.wall > 0)) e.push(`${where}: "wall" must be a number above 0`);
-  } else e.push(`${where}: "shape" must be box, cylinder or sphere`);
+    if ((s.holes || []).length && (s.radius === undefined || s.wall !== undefined)) e.push(`${where}: "holes" need a plain cylinder with "radius" and no "wall"`);
+  } else if (s.shape === 'plate') {
+    pos('height');
+    if (!loop(s.outline)) e.push(`${where}: "outline" must be a list of at least three [x, z] points that do not cross`);
+  } else e.push(`${where}: "shape" must be box, cylinder, sphere or plate`);
+  if (s.holes !== undefined) e.push(...holeErrors(s, where));
   if (s.at !== undefined && !vec(s.at)) e.push(`${where}: "at" must be [x, y, z]`);
   if (s.rotate !== undefined && !vec(s.rotate)) e.push(`${where}: "rotate" must be [x, y, z] degrees`);
   if (s.color !== undefined && !COLOR.test(s.color)) e.push(`${where}: "color" must look like #a1b2c3`);
@@ -102,11 +133,11 @@ export function cartOf(m, catalog, overrides = {}) {
   const rows = new Map();
   for (const p of m.parts) {
     if (p.source !== 'bought') continue;
-    const c = catalog.get(p.catalog), key = p.catalog || `part-${p.id}`, n = p.qty || 1, row = rows.get(key);
+    const c = catalog.get(p.catalog), twin = !c && [...rows.values()].find((r) => !r.catalog && r.name === p.name && r.price === (p.price ?? null)), key = p.catalog || (twin ? twin.key : `part-${p.id}`), n = p.qty || 1, row = rows.get(key);
     if (row) { row.qty += n; if (p.use && !row.use.includes(p.use)) row.use += `, ${p.use}`; }
-    else rows.set(key, { key, name: c ? c.name : p.name, spec: c ? c.spec : p.spec || '', use: p.use || p.name, price: p.price ?? (c ? c.price : null), qty: n, url: typeof p.url === 'string' && /^https:\/\//.test(p.url) ? p.url : null });
+    else rows.set(key, { key, catalog: !!c, name: c ? c.name : p.name, spec: c ? c.spec : p.spec || '', use: p.use || p.name, price: p.price ?? (c ? c.price : null), qty: n, url: typeof p.url === 'string' && /^https:\/\//.test(p.url) ? p.url : null });
   }
   (m.supplies || []).forEach((s, i) => rows.set(`supply-${i}`, { key: `supply-${i}`, name: s.name, spec: '', use: s.use || '', price: s.price, qty: s.qty || 1, url: null }));
-  const list = [...rows.values()].map((r) => ({ ...r, needed: r.qty, qty: overrides[r.key] ?? r.qty }));
+  const list = [...rows.values()].map(({ catalog: _, ...r }) => ({ ...r, needed: r.qty, qty: overrides[r.key] ?? r.qty }));
   return { rows: list, total: Math.round(list.reduce((t, r) => t + (r.price || 0) * r.qty, 0) * 100) / 100, unpriced: list.filter((r) => r.price === null).length };
 }

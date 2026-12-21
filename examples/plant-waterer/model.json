@@ -29,22 +29,29 @@
       {"shape":"cylinder","radiusBottom":16,"radiusTop":1,"height":80,"at":[-70,240,0],"color":"#58b657","finish":"matte"}
     ]},
     {"id":"tank","name":"Water tank","source":"printed","shapes":[
-      {"shape":"box","size":[100,130,110],"at":[90,81,-20],"color":"#8fbfdc","round":8,"finish":"gloss"},
-      {"shape":"box","size":[106,9,116],"at":[90,150.5,-20],"color":"#eeeeea","round":10},
-      {"shape":"cylinder","radius":13,"height":5,"at":[52,157.5,18],"color":"#eeeeea"}
+      {"shape":"box","size":[100,3,110],"at":[90,17.6,-20],"color":"#8fbfdc","round":8,"finish":"gloss"},
+      {"shape":"box","size":[100,126.9,110],"at":[90,82.5,-20],"color":"#8fbfdc","round":8,"finish":"gloss","holes":[{"at":[0,0],"size":[94,104],"round":5}]}
     ]},
-    {"id":"pump","name":"Mini pump","source":"bought","catalog":"pump","at":[80,155,-20],"use":"Water"},
+    {"id":"lid","name":"Tank lid","source":"printed","shapes":[
+      {"shape":"box","size":[106,5,116],"at":[90,148.6,-20],"color":"#eeeeea","round":10,"holes":[{"at":[38.5,-8],"radius":4.9},{"at":[-38,38],"radius":10}]},
+      {"shape":"box","size":[93,6,103],"at":[90,143.2,-20],"color":"#eeeeea","round":5,"holes":[{"at":[0,0],"size":[88,98],"round":3}]}
+    ]},
+    {"id":"cap","name":"Filler cap","source":"printed","shapes":[
+      {"shape":"cylinder","radius":13,"height":3,"at":[52,152.7,18],"color":"#eeeeea"},
+      {"shape":"cylinder","radius":9.7,"height":6,"at":[52,149,18],"color":"#eeeeea"}
+    ]},
+    {"id":"pump","name":"Mini pump","source":"bought","catalog":"pump","at":[80,151.1,-20],"use":"Water"},
     {"id":"tube","name":"Silicone tube","source":"supply","shapes":[
-      {"shape":"cylinder","radius":4.5,"height":16,"at":[132,179.5,-12],"color":"#e6ecef","finish":"gloss","axis":"x"},
-      {"shape":"sphere","radius":4.5,"at":[140,179.5,-12],"color":"#e6ecef","finish":"gloss"},
-      {"shape":"cylinder","radius":4.5,"height":35.5,"at":[140,197.25,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":16,"at":[132,175.6,-12],"color":"#e6ecef","finish":"gloss","axis":"x"},
+      {"shape":"sphere","radius":4.5,"at":[140,175.6,-12],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":39.4,"at":[140,195.3,-12],"color":"#e6ecef","finish":"gloss"},
       {"shape":"sphere","radius":4.5,"at":[140,215,-12],"color":"#e6ecef","finish":"gloss"},
       {"shape":"cylinder","radius":4.5,"height":163,"at":[58.5,215,-12],"color":"#e6ecef","finish":"gloss","axis":"x"},
       {"shape":"sphere","radius":4.5,"at":[-23,215,-12],"color":"#e6ecef","finish":"gloss"},
       {"shape":"cylinder","radius":4.5,"height":72,"at":[-23,179,-12],"color":"#e6ecef","finish":"gloss"},
-      {"shape":"cylinder","radius":4.5,"height":10,"at":[129,179.5,-28],"color":"#e6ecef","finish":"gloss","axis":"x"},
-      {"shape":"sphere","radius":4.5,"at":[134,179.5,-28],"color":"#e6ecef","finish":"gloss"},
-      {"shape":"cylinder","radius":4.5,"height":100,"at":[134,129.5,-28],"color":"#e6ecef","finish":"gloss"}
+      {"shape":"cylinder","radius":4.5,"height":5,"at":[126.5,175.6,-28],"color":"#e6ecef","finish":"gloss","axis":"x"},
+      {"shape":"sphere","radius":4.5,"at":[128.5,175.6,-28],"color":"#e6ecef","finish":"gloss"},
+      {"shape":"cylinder","radius":4.5,"height":96.1,"at":[128.5,127.55,-28],"color":"#e6ecef","finish":"gloss"}
     ]},
     {"id":"soil","name":"Soil sensor","source":"bought","catalog":"soil","use":"Moisture","at":[-44,127,32],"rotate":[90,0,0]},
     {"id":"nano","name":"Arduino Nano","source":"bought","catalog":"nano","at":[82,16,66],"use":"Brain"},

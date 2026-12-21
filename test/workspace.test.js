@@ -10,6 +10,9 @@ import { checkModel, cartOf } from '../src/model.js';
 import { createServer } from '../src/server.js';
 import { Bench } from '../web/bench3d.js';
 import { routeWires, wireList } from '../web/wires.js';
+import { plan, filament } from '../web/print.js';
+import { exportFile } from '../src/export.js';
+import { triangulate, area } from '../web/polygon.js';
 import { flight, results, pose, launchAt, powerBudget } from '../web/sim.js';
 
 const bin = path.join(PKG, 'bin/vibe-hardware.js');
@@ -120,7 +123,10 @@ test('the simulated ball leaves the wheels where the throw starts, and the wheel
   const at = (t) => pose(s, model, catalog, r, t).ball.slide.map((v, i) => v + ball.at[i]), go = launchAt(s);
   assert.deepEqual(at(0), ball.at); at(go).forEach((v, i) => assert.ok(Math.abs(v - s.throw.from[i]) < .5)); assert.ok(at(go + .1)[0] > at(go)[0]);
   // the side of each wheel that touches the ball must move the way the ball flies
-  for (const m of s.motion.filter((x) => /^wheel/.test(x.part))) { const z = model.parts.find((p) => p.id === m.part).at[2]; assert.ok(m.ratio * -z > 0, m.part); }
+  for (const m of s.motion.filter((x) => /^wheel/.test(x.part))) {
+    const w = model.parts.find((p) => p.id === m.part), [x, y, z] = Bench.rotate([0, m.ratio, 0], w.rotate), [a, b, c] = s.throw.from.map((v, i) => v - w.at[i]), v = [y * c - z * b, z * a - x * c, x * b - y * a];
+    assert.ok(v.reduce((t, n, i) => t + n * s.throw.direction[i], 0) > 0, m.part);
+  }
 });
 
 test('the power budget follows the wires through converters and drivers', () => {
@@ -143,4 +149,56 @@ test('wires go around parts, reach their pins and add up to a shopping list', ()
   assert.ok(routeWires(m, catalog, { b: [100, 0, 0] })[0].length > free.length + 90, 'a moved part changes the length');
   assert.deepEqual(wireList([{ ...free, cut: 300 }, { ...free, cut: 300 }]).map((r) => [r.name, r.pieces, r.needed, r.buy]), [['20 AWG red', 2, 600, 1]]);
   for (const id of store.ids()) for (const r of routeWires(store.model(id).model, catalog)) { assert.ok(r.exact, `${id} wire ${r.i}`); assert.ok(r.length < 1000); }
+});
+
+// Every edge of a closed shell is used once in each direction, and the shell faces outwards.
+function closed(shell, name) {
+  const edges = new Map(), key = (p) => p.join(); let vol = 0;
+  for (const t of shell) { const [a, b, c] = t; vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); for (let k = 0; k < 3; k++) { const e = key(t[k]) + '|' + key(t[(k + 1) % 3]); edges.set(e, (edges.get(e) || 0) + 1); } }
+  for (const [e, n] of edges) { const [a, b] = e.split('|'); if (n !== 1 || edges.get(`${b}|${a}`) !== 1) assert.fail(`${name} is not closed`); }
+  assert.ok(vol > 0, `${name} is inside out`); return vol / 6;
+}
+test('print pieces are closed, stay on the bed and do not overlap', () => {
+  for (const id of ['ball-launcher', 'camera-rover', 'plant-waterer']) for (const bed of [[256, 256, 256], [180, 180, 180]]) {
+    const p = plan(store.model(id).model, { bed, flex: true, cut: true }); assert.ok(p.plates.length); assert.equal(p.tooBig.length, 0);
+    for (const pl of p.plates) for (const [i, it] of pl.items.entries()) {
+      it.shells.forEach((s) => closed(s, `${id} ${it.name}`));
+      const all = it.shells.flat(2);
+      for (let k = 0; k < 3; k++) { let lo = 1e9, hi = -1e9; for (const q of all) { lo = Math.min(lo, q[k]); hi = Math.max(hi, q[k]); } assert.ok(lo > -.01 && hi < bed[k] + .01, `${it.name} leaves the bed`); if (k === 2) assert.ok(Math.abs(lo) < .01); }
+      for (const o of pl.items.slice(0, i)) assert.ok([0, 1].some((k) => it.at[k] + it.foot[k] <= o.at[k] || o.at[k] + o.foot[k] <= it.at[k]), `${it.name} overlaps ${o.name}`);
+    }
+  }
+});
+test('printing keeps true size, is not mirrored, splits loose shapes and cuts only when told to', () => {
+  const setup = { bed: [200, 200, 200], flex: true, cut: true }, one = (shapes, s = setup) => plan({ parts: [{ id: 'a', name: 'A', source: 'printed', shapes }] }, s);
+  const block = { shape: 'box', size: [30, 10, 20], at: [0, 5, 0] }, vol = (p) => p.plates.flatMap((x) => x.items).reduce((t, it) => t + it.shells.reduce((n, s) => n + closed(s, it.name), 0), 0);
+  assert.deepEqual(one([block]).plates[0].items[0].size.map(Math.round).sort((a, b) => a - b), [10, 20, 30]); assert.ok(Math.abs(vol(one([block])) - 6000) < .1);
+  // three arms along x, y and z must still form a right-handed corner
+  const arm = (axis, h) => ({ shape: 'cylinder', radius: 2, height: h, axis, at: ['x', 'y', 'z'].map((k) => k === axis ? h / 2 : 0) });
+  const middle = (s) => [0, 1, 2].map((k) => { const v = s.flat().map((n) => n[k]); return (Math.min(...v) + Math.max(...v)) / 2; });
+  const [o, ...arms] = one([{ shape: 'sphere', radius: 3 }, arm('x', 20), arm('y', 40), arm('z', 60)]).plates[0].items[0].shells.map(middle), [x, y, z] = arms.map((p) => p.map((v, k) => v - o[k]));
+  assert.ok(x[0] * (y[1] * z[2] - y[2] * z[1]) - x[1] * (y[0] * z[2] - y[2] * z[0]) + x[2] * (y[0] * z[1] - y[1] * z[0]) > 0, 'mirrored');
+  assert.equal(one([block, { ...block, at: [80, 5, 0] }]).pieces, 2); assert.equal(one([block, { ...block, at: [30.1, 5, 0] }]).pieces, 1);
+  const soft = [block, { ...block, at: [0, 15, 0], finish: 'rubber' }]; assert.equal(one(soft).plates.length, 2); assert.equal(one(soft, { ...setup, flex: false }).pieces, 1);
+  const wide = { shape: 'box', size: [390, 6, 150], holes: [{ at: [0, 0], radius: 20 }] }, cut = one([wide]);
+  assert.equal(cut.pieces, 3); assert.ok(Math.abs(vol(cut) - (390 * 6 * 150 - Math.PI * 400 * 6)) < 60, 'cutting loses material'); assert.equal(one([wide], { ...setup, cut: false }).tooBig.length, 1);
+});
+test('holes are real holes, and bad ones are refused', () => {
+  const ring = [[0, 0], [10, 0], [10, 10], [0, 10]], hole = [[4, 4], [6, 4], [6, 6], [4, 6]]; assert.ok(Math.abs(triangulate(ring, [hole]).reduce((s, t) => s + area(t), 0) - 96) < 1e-9);
+  const check = (s) => checkModel({ version: 1, title: 'T', parts: [{ id: 'a', name: 'A', source: 'printed', shapes: [s] }] }, catalog).errors;
+  const box = { shape: 'box', size: [20, 4, 20] }, plate = { shape: 'plate', height: 3, outline: [[0, 0], [20, 0], [0, 20]] };
+  assert.deepEqual(check({ ...box, holes: [{ at: [0, 0], radius: 2 }, { at: [6, 0], size: [3, 5] }] }), []); assert.deepEqual(check(plate), []);
+  for (const bad of [{ ...box, holes: [{ at: [9, 0], radius: 2 }] }, { ...box, holes: [{ at: [0, 0], radius: 2 }, { at: [3, 0], radius: 2 }] }, { ...box, holes: [{ at: [0, 0] }] }, { ...plate, outline: [[0, 0], [10, 10], [10, 0], [0, 10]] }, { ...plate, outline: [[0, 0], [1, 1]] }]) assert.equal(check(bad).length, 1, JSON.stringify(bad));
+});
+test('the page can set a printer and download every file', async () => {
+  const put = (b) => fetch(`${base}/api/printer`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal((await put({ printer: 'nope' })).status, 400); assert.equal((await put({ printer: 'custom', bed: [10, 10, 10] })).status, 400);
+  assert.deepEqual(await (await put({ printer: 'custom', bed: [300, 300, 300], flex: false })).json(), { id: 'custom', name: 'My printer', bed: [300, 300, 300], chosen: true, flex: false, cut: true });
+  for (const [f, start] of [['shopping-list.csv', '\ufeffItem'], ['wiring.csv', '\ufeffFrom'], ['plate-1.3mf', 'PK'], ['plate-1.stl', 'Vibe'], ['everything.zip', 'PK']]) {
+    const r = await fetch(`${base}/api/projects/plant-waterer/export/${f}`), b = Buffer.from(await r.arrayBuffer()); assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition'), /^attachment; filename="plant-waterer-/); assert.ok(b.toString('utf8', 0, 40).startsWith(start), f);
+    if (f.endsWith('stl')) assert.equal(b.length, 84 + 50 * b.readUInt32LE(80));
+  }
+  for (const f of ['plate-99.stl', '..%2Fmodel.json']) assert.equal((await fetch(`${base}/api/projects/plant-waterer/export/${f}`)).status, 404);
+  const v = store.view('plant-waterer'); v.cart.rows[0].name = '=1+1, "x"'; assert.ok(exportFile(v, store.printer(), 'shopping-list.csv').body.includes(`"'=1+1, ""x""",`));
+  assert.deepEqual(filament({ supplies: [{ name: 'PETG filament' }] }, { rigid: 5, flexible: 3 }).map((x) => x.listed), [true, false]);
 });
