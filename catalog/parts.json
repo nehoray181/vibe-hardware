@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "pricesAre": "samples in US dollars, not live quotes",
+  "pricesAre": "rough estimates in US dollars, not looked up",
   "sizesAre": "overall size in mm. sizeFrom is where the main dimensions come from; small details are drawn by eye",
   "electricIs": "estimates for planning. Check the datasheet of the part you buy",
   "parts": [

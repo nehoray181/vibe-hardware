@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PKG, PROJECT_ID, UserError, catalogList, printers } from './store.js';
 import { exportFile } from './export.js';
 import { machine } from './code.js';
+import { COUNTRIES } from './prices.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -43,9 +44,10 @@ export function createServer(store) {
   async function api(req, res, parts) {
     const json = (v, status = 200) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(v)); };
     const [a, id, what, key] = parts, m = req.method;
-    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, printers, printer: store.printer(), agent: agent(), computer: computer() });
+    if (m === 'GET' && a === 'state') return json({ projects: list(), catalog: catalogList, printers, printer: store.printer(), shop: store.shop(), countries: Object.keys(COUNTRIES), agent: agent(), computer: computer() });
     if (m === 'PUT' && a === 'host') { store.setHost((await body(req)).host); emit('computer', computer()); return json(computer()); }
     if (m === 'PUT' && a === 'printer') { store.setPrinter(await body(req)); emit('printer', store.printer()); return json(store.printer()); }
+    if (m === 'PUT' && a === 'shop') { store.setShop(await body(req)); emit('shop', store.shop()); return json(store.shop()); }
     if (m === 'GET' && a === 'events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('retry: 1000\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;
@@ -72,7 +74,14 @@ export function createServer(store) {
     else if (m === 'PUT' && what === 'cart') {
       if (typeof b.key !== 'string' || !/^[\w-]{1,80}$/.test(b.key) || b.key === '__proto__' || !(b.qty === null || (Number.isInteger(b.qty) && b.qty >= 0 && b.qty < 1000))) throw new UserError('Bad amount');
       store.setQty(id, b.key, b.qty);
-    } else if (m === 'POST' && what === 'uploads') { if (typeof b.program !== 'string') throw new UserError('Which program?'); store.askUpload(id, b.program); }
+    } else if (m === 'PUT' && what === 'picks') {
+      const v = store.view(id), offers = v.shop && v.shop.offers && Object.hasOwn(v.shop.offers, b.key) ? v.shop.offers[b.key] : [];
+      if (typeof b.key !== 'string' || !(b.url === null ? offers.length : offers.some((o) => o.url === b.url))) throw new UserError('No such offer');
+      store.pick(id, b.key, b.url);
+    } else if (m === 'PUT' && what === 'plan') { if (!['cheapest', 'local'].includes(b.plan)) throw new UserError('No such plan'); store.setPlan(id, b.plan); }
+    else if (m === 'POST' && what === 'prices') store.askPrices(id);
+    else if (m === 'DELETE' && what === 'prices') store.cancelPrices(id);
+    else if (m === 'POST' && what === 'uploads') { if (typeof b.program !== 'string') throw new UserError('Which program?'); store.askUpload(id, b.program); }
     else if (m === 'DELETE' && what === 'uploads') store.cancelUpload(id, key);
     else if (m === 'POST' && what === 'send') store.send(id);
     else return json({ error: 'Not found' }, 404);

@@ -1,6 +1,7 @@
 // The files a person takes out of the workspace: the shopping list, the wiring list and the print files.
 import { plan, filament } from '../web/print.js';
 import { routeWires, wireList } from '../web/wires.js';
+import { screwList } from '../web/screws.js';
 import { catalog } from './store.js';
 
 // ---- a zip without compression, which is also what a 3MF file is
@@ -45,12 +46,17 @@ const cell = (v) => { let s = v === null || v === undefined ? '' : String(v); if
 const csv = (rows) => '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 const routes = (v) => routeWires(v.model, catalog, Object.fromEntries(Object.entries(v.workspace.moves).map(([k, m]) => [k, m.by])));
 
+const screwRows = (v) => screwList(v.model).filter((r) => !r.included);
 export function shoppingCsv(v, prints) {
   const missing = prints ? filament(v.model, prints.grams).filter((f) => !f.listed) : [];
-  return csv([['Item', 'Details', 'Used for', 'Amount', 'Unit', 'Price each, USD (sample)', 'Total, USD (sample)', 'Link'],
-    ...v.cart.rows.filter((r) => r.qty > 0).map((r) => [r.name, r.spec, r.use, r.qty, 'pcs', r.price, r.price === null ? null : Math.round(r.price * r.qty * 100) / 100, r.url]),
-    ...wireList(routes(v)).map((r) => [r.name + ' wire', `${r.pieces} pieces, longest ${Math.round(r.longest / 10)} cm`, 'Wiring', r.buy ?? r.pieces, r.buy ? 'm' : 'pcs', null, null, null]),
-    ...missing.map((f) => [f.name, 'Estimate with 15% infill, no supports', 'Printed parts', f.grams, 'g', null, null, null])]);
+  const s = v.shop && !v.shop.errors.length ? v.shop : null, found = new Map(s ? s.basket.stores.flatMap((o) => o.lines.map((l) => [l.key, { ...l, from: o.name }])) : []);
+  const price = (r) => { const l = found.get(r.key); return l ? [l.goods, s.currency, `Checked ${s.checked}${l.seen === 'search' ? ', search result only' : ''}`, l.from, l.packs, l.title, l.url] : [r.price === null ? null : Math.round(r.price * r.qty * 100) / 100, r.price === null ? null : 'USD', r.price === null ? null : 'Rough estimate', null, null, null, r.url]; };
+  return csv([['Item', 'Details', 'Used for', 'Amount', 'Unit', 'Price', 'Currency', 'Price is', 'Store', 'Order', 'Product', 'Link'],
+    ...v.cart.rows.filter((r) => r.qty > 0).map((r) => [r.name, r.spec, r.use, r.qty, 'pcs', ...price(r)]),
+    ...(s ? s.basket.stores.flatMap((o) => [[`Delivery, ${o.name}`, o.days, '', 1, '', o.shipping, s.currency, o.shipping === null ? 'Not known' : `Checked ${s.checked}`, o.name], ...(o.tax ? [[`Import tax, ${o.name}`, '', '', 1, '', o.tax, s.currency, 'Calculated', o.name]] : [])]) : []),
+    ...wireList(routes(v)).map((r) => [r.name + ' wire', `${r.pieces} pieces, longest ${Math.round(r.longest / 10)} cm`, 'Wiring', r.buy ?? r.pieces, r.buy ? 'm' : 'pcs']),
+    ...screwRows(v).map((r) => [r.name, v.model.supplies?.some((s) => s.screws) ? 'Must be in the screw set above' : '', 'Assembly', r.count, 'pcs']),
+    ...missing.map((f) => [f.name, 'Estimate with 15% infill, no supports', 'Printed parts', f.grams, 'g'])]);
 }
 export function wiringCsv(v) {
   return csv([['From', 'To', 'Carries', 'Volts', 'Wire', 'Cut to, cm', 'Conductors'], ...routes(v).map((r) => { const w = v.model.wiring[r.i]; return [w.from, w.to, w.kind, w.volts ?? null, w.wire || '', Math.round(r.cut / 10), r.count]; })]);
@@ -65,6 +71,7 @@ function sheet(v, p, setup) {
     ...(p.cut.length ? ['', 'Pieces named "section" were cut flat to fit the bed. Glue the flat faces together.'] : []),
     '', 'Files', '  shopping-list.csv   what to buy', '  wiring.csv          every wire and the length to cut', '  print/              one 3MF per print, ready to open in your slicer', '  pieces/             every piece as its own STL, to arrange yourself', ...(v.code.length ? ['  code/               the programs for the boards'] : []), '',
     ...v.code.flatMap((c) => [`Code: ${c.name}, for the ${c.boardName}`, ...(c.libraries || []).map((l) => `  Library: ${l}`), ...steps(c), '']),
+    ...(v.model.screws?.length ? ['Screws, and what they join (the part under the head comes first)', ...screwList(v.model).flatMap((r) => [`  ${r.count} x ${r.name}${r.included ? `, comes with ${r.included}` : ''}${r.key ? `, hex key ${r.key} mm` : ''}`, ...r.places.map((p) => `    ${p.count} x ${p.parts.join(' to ')}${p.note ? `. ${p.note}` : ''}`)]), ''] : []),
     'Before you print', '  Look at each plate in your slicer first. Layer settings, supports and print time come from there.', '  Measure the bought parts before you print what holds them. Small details in the catalog are estimates.', ''].join('\r\n');
 }
 

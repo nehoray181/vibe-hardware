@@ -1,6 +1,7 @@
 import { Bench } from '/bench3d.js';
 import { results, pose, launchAt, duration, flightPoint, powerBudget } from '/sim.js';
 import { routeWires, wireList } from '/wires.js';
+import { screwScene, screwList, screwText } from '/screws.js';
 import { plan, filament } from '/print.js';
 import { menuBar } from '/menu.js';
 import { saves, save, forget, pack } from '/saved.js';
@@ -24,8 +25,8 @@ const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
-const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), full: false, prog: null, file: null, host: null };
+const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, shop: { country: '', currency: '' }, countries: [], computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, screws: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null, host: null };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -54,9 +55,9 @@ const buyText = (r) => r.buy ? `${r.buy} m` : `${r.pieces} × ${cm(r.longest)}`;
 const shapesOf = (p) => p.shapes || S.cat.get(p.catalog).shapes;
 const loaded = new Map();
 function loadScene(id, model) {
-  const key = JSON.stringify(model.parts);
+  const key = JSON.stringify([model.parts, model.screws]);
   if (!model.parts.length || loaded.get(id) === key) return;
-  Bench.load('project:' + id, model.parts.map((p) => ({ id: p.id, at: p.at, rotate: p.rotate, shapes: shapesOf(p) })));
+  Bench.load('project:' + id, model.parts.map((p) => ({ id: p.id, at: p.at, rotate: p.rotate, shapes: shapesOf(p) })).concat(screwScene(model)));
   loaded.set(id, key);
 }
 let thumbs = [];
@@ -89,9 +90,11 @@ let bench = null;
 const moves = () => S.data.workspace.moves;
 const moveOf = (id) => (moves()[id] || {}).by || ZERO;
 const partOf = (id) => S.data.model.parts.find((p) => p.id === id);
+const screwOf = (id) => id && id.startsWith('screw ') ? screwList(S.data.model).find((r) => r.id === id) : null;
+const hiddenNow = () => ui.screws ? ui.hidden : new Set([...ui.hidden, ...screwList(S.data.model).map((r) => r.id)]);
 const offsets = () => { const o = {}; for (const [k, m] of Object.entries(moves())) o[k] = m.by.map((v) => v / 10); return ui.live ? { ...o, ...ui.live } : o; };
 const hide = (id) => { if (!ui.hidden.delete(id)) { ui.hidden.add(id); if (ui.sel === id) ui.sel = null; } buildParts(); };
-const select = (id, point = null) => { ui.sel = id; ui.point = point; buildParts(); };
+const select = (id, point = null) => { ui.sel = id; ui.point = point; ui.spot = null; buildParts(); };
 
 function buildPage() {
   const m = S.data.model;
@@ -106,12 +109,13 @@ function buildPage() {
   if (!Bench.has('project:' + S.id)) { buildParts(); return; }
   bench = Bench.view(canvas, {
     model: 'project:' + S.id, grid: '#dcdfe5', yaw: 34, pitch: 22, fit: 1,
-    tool: () => ui.tool, selected: () => ui.sel, hidden: () => ui.hidden, offsets,
+    tool: () => ui.tool, selected: () => ui.sel, hidden: hiddenNow, offsets,
     cables: () => ui.cables ? (ui.live && wired.key ? wired.list : routes()) : null, // while a part is dragged the old paths stay
     onPick: (hit) => {
       if (!hit) return select(null);
-      const at = partOf(hit.id).at || ZERO;
-      select(hit.id, ui.tool === 'note' ? hit.p.map((v, i) => Math.round((v * 10 - at[i]) * 10) / 10) : null); // kept relative to the part
+      const id = hit.on || hit.id, at = partOf(id).at || ZERO, spot = hit.p.map((v, i) => Math.round((v * 10 - at[i]) * 10) / 10); // kept relative to the part
+      select(ui.tool === 'note' ? id : hit.id, ui.tool === 'note' ? spot : null);
+      if (hit.on) ui.spot = { part: id, point: spot }; // a note on a screw goes to the part it sits on, at that spot
       if (ui.tool === 'note') $('text').focus({ preventScroll: true });
     },
     onMove: (id, v, done) => {
@@ -133,26 +137,28 @@ const CAMS = [['Iso', 34, 22], ['Front', 90, 0], ['Side', 0, 0], ['Top', 0, 85]]
 const flip = (k) => { ui[k] = !ui[k]; buildParts(); }, useTool = (k) => { ui.tool = k; buildParts(); };
 async function addNote(e) {
   e.preventDefault(); const t = $('text'), text = t.value.trim(); if (!text) { t.focus(); return; }
-  if (await change('POST', 'notes', { text, part: ui.sel, point: ui.point })) { t.value = ''; ui.point = null; }
+  const s = screwOf(ui.sel), first = s && screwScene(S.data.model).findIndex((x) => x.kind === s.id), on = s && (ui.spot || { part: S.data.model.screws[first].holds[0], point: S.data.model.screws[first].at[0].map((v, i) => v - (partOf(S.data.model.screws[first].holds[0]).at || ZERO)[i]) });
+  if (await change('POST', 'notes', on ? { text: `${s.name}: ${text}`, ...on } : { text, part: ui.sel, point: ui.point })) { t.value = ''; ui.point = null; }
 }
 const STATUS = { draft: 'Not sent', sent: 'Waiting for agent', working: 'Agent is on it', answered: 'Answered', done: 'Done' };
 const noteName = (n) => !n.part ? 'Whole project' : (partOf(n.part) || { name: 'Removed part' }).name;
 
 function buildParts() {
   if (S.page !== 'build' || !$('tree') || !S.data.model) return;
-  const m = S.data.model, w = S.data.workspace; if (ui.sel && !partOf(ui.sel)) ui.sel = null;
-  const focus = document.activeElement && document.activeElement.id, sel = ui.sel && partOf(ui.sel), notes = w.notes;
+  const m = S.data.model, w = S.data.workspace; if (ui.sel && !partOf(ui.sel) && !screwOf(ui.sel)) ui.sel = null;
+  const focus = document.activeElement && document.activeElement.id, sel = ui.sel && partOf(ui.sel), notes = w.notes, screws = screwList(m), screw = screwOf(ui.sel);
   $('project').replaceChildren(...S.projects.map((p) => h('option', { value: p.id }, p.title))); $('project').value = S.id;
   const open = new Set(notes.filter((n) => n.status !== 'done').map((n) => n.part));
   $('tree').replaceChildren(...[['printed', 'Printed parts'], ['bought', 'Bought parts'], ['supply', 'Supplies'], ['owned', 'Already yours']].map(([k, name]) => [name, m.parts.filter((p) => p.source === k)]).filter((g) => g[1].length)
     .map(([name, list]) => h('section', {}, h('h2', {}, name), list.map((p) => h('div', { class: 'line' + (ui.hidden.has(p.id) ? ' off' : '') }, h('button', { class: 'row', id: 'p-' + p.id, 'aria-pressed': String(p.id === ui.sel), onclick: () => select(p.id) }, h('span', {}, p.name), h('em', {}, open.has(p.id) ? 'Note' : w.moves[p.id] ? 'Moved' : '')),
       h('button', { class: 'link', id: 'h-' + p.id, 'aria-label': `${ui.hidden.has(p.id) ? 'Show' : 'Hide'} ${p.name}`, onclick: () => hide(p.id) }, ui.hidden.has(p.id) ? 'Show' : 'Hide'))))),
+    ...(screws.length ? [h('section', {}, h('h2', {}, 'Screws and nuts'), screws.map((r) => r.id.startsWith('nut') ? h('div', { class: 'line' }, h('span', { class: 'row' }, h('span', {}, r.name), h('em', { class: 'n' }, r.count + ' ×'))) : h('div', { class: 'line' + (hiddenNow().has(r.id) ? ' off' : '') }, h('button', { class: 'row', id: 'p-' + r.id, 'aria-pressed': String(r.id === ui.sel), onclick: () => { ui.screws = true; ui.hidden.delete(r.id); select(r.id); } }, h('span', {}, r.name), h('em', { class: 'n' }, r.count + ' ×')))))] : []),
     ...(ui.hidden.size ? [h('button', { class: 'btn wide', id: 'showall', onclick: () => { ui.hidden.clear(); buildParts(); } }, `Show ${ui.hidden.size} hidden`)] : []));
 
   const btn = (id, name, on, fn, off) => h('button', { id, 'aria-pressed': on === null ? null : String(on), disabled: off, onclick: fn }, name);
   $('bars').replaceChildren(
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Tool' }, [['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, n]) => btn('tool-' + k, n, ui.tool === k, () => useTool(k)))),
-    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => flip('exploded')), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => flip('cables')) : null,
+    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => flip('exploded')), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => flip('cables')) : null, screws.length ? btn('screws', 'Screws', ui.screws, () => flip('screws')) : null,
       btn('undo', 'Undo move', null, undo, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', !!ui.sim, () => { if (ui.sim) closeSim(); else openSim(); }) : null),
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Camera' }, CAMS.map((c) => btn('cam-' + c[0], c[0], null, () => look(c), !bench)), bench ? btn('full', ui.full ? 'Close full view' : 'Full view', ui.full, () => full(!ui.full)) : null, ui.full && bench ? btn('photo', 'Save picture', null, photo) : null));
   $('stagebox').className = 'stage ' + ui.tool;
@@ -160,7 +166,9 @@ function buildParts() {
   $('facts').textContent = bench ? Bench.size('project:' + S.id).join(' × ') + ' mm, grid 50 mm' : '';
 
   const by = sel ? moveOf(sel.id) : ZERO, c = sel && S.cat.get(sel.catalog);
-  $('props').replaceChildren(h('h2', {}, sel ? sel.name : m.title), h('p', { class: 'small soft' }, sel ? ({ printed: '3D printed', bought: c ? `${c.name}. ${c.spec}` : 'Bought part', owned: 'Already yours', supply: 'Supply' }[sel.source]) : m.summary || 'Select a part to see its size and position.'),
+  if (screw) $('props').replaceChildren(h('h2', {}, screw.name), h('p', { class: 'small soft' }, `${screw.count} in this project.${screw.included ? ` Comes with ${screw.included}.` : ''}${screw.key ? ` Hex key ${screw.key} mm.` : ''}`),
+    h('ul', { class: 'places' }, screw.places.map((p) => h('li', {}, h('b', {}, `${p.count} ×`), h('span', {}, p.parts.join(' to '), p.note ? h('span', { class: 'soft' }, '. ' + p.note + '.') : null)))));
+  else $('props').replaceChildren(h('h2', {}, sel ? sel.name : m.title), h('p', { class: 'small soft' }, sel ? ({ printed: '3D printed', bought: c ? `${c.name}. ${c.spec}` : 'Bought part', owned: 'Already yours', supply: 'Supply' }[sel.source]) : m.summary || 'Select a part to see its size and position.'),
     ...(sel && bench ? [h('div', { class: 'grid' }, h('span', { class: 'soft' }, 'Move, mm'), ['X', 'Y', 'Z'].map((n, i) => h('label', { class: 'axis' }, h('b', { class: n.toLowerCase() }, n), h('input', { id: 'move-' + n, type: 'number', step: 5, value: by[i], 'aria-label': `Move along ${n} in millimetres`, onchange: (e) => { const v = moveOf(sel.id).slice(); v[i] = Math.max(-99999, Math.min(99999, +e.target.value || 0)); setMove(sel.id, v); } }))),
       h('span', { class: 'soft' }, 'Size, mm'), bench.size(sel.id).map((v) => h('span', { class: 'val' }, v))), wiresOf(sel.id)].filter(Boolean) : []));
 
@@ -168,7 +176,7 @@ function buildParts() {
     ['draft', 'done'].includes(n.status) ? h('button', { class: 'link', onclick: () => change('DELETE', 'notes/' + n.id) }, n.status === 'draft' ? 'Delete' : 'Clear') : null))));
   if (!notes.length) $('notes').append(h('p', { class: 'small soft' }, 'Nothing yet. Pick the Note tool and click the model.'));
   $('pins').replaceChildren(...notes.map((n, i) => n.part && partOf(n.part) && bench ? h('button', { class: 'pin' + (n.status === 'done' ? ' done' : ''), 'data-i': i, 'aria-label': `Note ${i + 1} on ${noteName(n)}`, onclick: () => { select(n.part); $('note-' + n.id).scrollIntoView({ block: 'nearest' }); } }, i + 1) : null).filter(Boolean));
-  $('notelabel').textContent = sel ? `New note on ${sel.name}${ui.point ? ', at the marked spot' : ''}` : 'New note on the whole project';
+  $('notelabel').textContent = screw ? `New note on ${screw.name}` : sel ? `New note on ${sel.name}${ui.point ? ', at the marked spot' : ''}` : 'New note on the whole project';
   const nn = notes.filter((n) => n.status === 'draft').length, nm = Object.values(w.moves).filter((x) => x.status === 'draft').length, say = [nn && `${nn} ${nn === 1 ? 'note' : 'notes'}`, nm && `${nm} ${nm === 1 ? 'move' : 'moves'}`].filter(Boolean).join(', ');
   $('send').textContent = say ? 'Send ' + say : 'Nothing to send'; $('send').disabled = !say;
   if (focus && document.activeElement.id !== focus && $(focus)) $(focus).focus({ preventScroll: true });
@@ -301,12 +309,12 @@ const MENUS = [
     { name: 'Open saved version…', run: async () => { if (S.page !== 'projects') { location.hash = '#/projects'; await new Promise((r) => setTimeout(r, 300)); } const b = $('saved'); if (b && !b.hidden) b.scrollIntoView({ block: 'center' }); else say('Nothing is saved in this browser yet.'); } }, null,
     { name: 'Save in this browser', key: 's', off: !opened(), run: saveHere }, { name: 'Make a copy', off: !opened(), run: () => addProject({ project: pack(S.data) }) }, { name: 'Download project file', off: !opened(), run: () => saveFile(pack(S.data), S.id) }, null,
     { name: 'Export for printing and shopping', off: !opened(), run: () => { location.hash = '#/export/' + S.id; } }, { name: 'Save picture', off: !in3d(), run: photo }] },
-  { name: 'Edit', items: () => { const id = onBuild() && ui.sel, name = id ? partOf(id).name : 'part'; return [
+  { name: 'Edit', items: () => { const id = onBuild() && ui.sel && partOf(ui.sel) ? ui.sel : null, name = id ? partOf(id).name : 'part'; return [
     { name: 'Undo move', key: 'z', off: !onBuild() || !ui.undo.length, run: undo }, { name: 'Redo move', key: 'shift+z', off: !onBuild() || !ui.redo.length, run: redo }, null,
     { name: `Put ${name} back`, off: !id || !moves()[id], run: () => setMove(id, [0, 0, 0]) }, { name: id && ui.hidden.has(id) ? `Show ${name}` : `Hide ${name}`, off: !id, run: () => hide(id) },
     { name: 'Show all parts', off: !onBuild() || !ui.hidden.size, run: () => { ui.hidden.clear(); buildParts(); } }, { name: 'Clear selection', off: !id, run: () => select(null) }]; } },
   { name: 'View', items: () => { const off = !in3d(), m = off ? {} : S.data.model; return [
-    { name: 'Exploded view', on: ui.exploded, off, run: () => flip('exploded') }, { name: 'Cables', on: ui.cables, off: off || !(m.wiring || []).length, run: () => flip('cables') },
+    { name: 'Exploded view', on: ui.exploded, off, run: () => flip('exploded') }, { name: 'Cables', on: ui.cables, off: off || !(m.wiring || []).length, run: () => flip('cables') }, { name: 'Screws', on: ui.screws, off: off || !(m.screws || []).length, run: () => flip('screws') },
     { name: 'Simulation', on: !!ui.sim, off: !m.simulate, run: () => ui.sim ? closeSim() : openSim() }, null,
     ...CAMS.map((c) => ({ name: c[0], off, run: () => look(c) })), null, { name: 'Full view', on: ui.full, off, run: () => full(!ui.full) }]; } },
   { name: 'Tools', items: () => [...[['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, name]) => ({ name, on: ui.tool === k, off: !in3d(), run: () => useTool(k) })), null,
@@ -317,7 +325,7 @@ $('menu').append(menuBar(h, MENUS));
 
 // ---- Parts
 function partsPage() {
-  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Parts catalog'), h('p', {}, 'Main sizes come from the linked source. Small details are drawn by eye, so measure the real part before you print a mount. Prices are samples, not live quotes.'))),
+  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Parts catalog'), h('p', {}, 'Main sizes come from the linked source. Small details are drawn by eye, so measure the real part before you print a mount. Prices are rough estimates; real offers are in the cart.'))),
     h('div', { class: 'filters' }, h('div', { class: 'chips', id: 'types', role: 'group', 'aria-label': 'Type of part' }), h('div', {}, h('label', { for: 'q' }, 'Search'), h('input', { id: 'q', type: 'search', value: ui.q, placeholder: 'servo, sensor, Wi-Fi', oninput: (e) => { ui.q = e.target.value; partsList(); } })),
       ['lo', 'hi'].map((k) => h('div', {}, h('label', { for: k }, k === 'lo' ? 'From, $' : 'To, $'), h('input', { id: k, type: 'number', min: 0, value: ui.cost[k], oninput: (e) => { ui.cost[k] = +e.target.value || 0; partsList(); } })))), h('div', { class: 'cards', id: 'list' })));
   partsList();
@@ -331,7 +339,7 @@ function partsList() {
   $('list').replaceChildren(...list.map((p) => {
     if (!Bench.has('part:' + p.id)) Bench.load('part:' + p.id, [{ id: p.id, shapes: p.shapes }]);
     const text = `Use the ${p.name} (catalog id: ${p.id}) in this build.`, is = used.has(p.id), wait = asked.has(text);
-    return h('article', { class: 'card' }, thumb('part:' + p.id, '3D model of ' + p.name), h('div', {}, h('div', { class: 'between' }, h('h3', {}, p.name), h('span', {}, money(p.price))), h('p', { class: 'soft' }, p.spec), h('p', { class: 'small soft', title: p.sizeNote }, p.size.join(' × ') + ' mm ', p.sizeFrom ? h('a', { href: p.sizeFrom, target: '_blank', rel: 'noreferrer', 'aria-label': `Size source for ${p.name}` }, 'source') : '(typical)'),
+    return h('article', { class: 'card' }, thumb('part:' + p.id, '3D model of ' + p.name), h('div', {}, h('div', { class: 'between' }, h('h3', {}, p.name), h('span', { title: 'Rough estimate, not looked up' }, 'about ' + money(p.price))), h('p', { class: 'soft' }, p.spec), h('p', { class: 'small soft', title: p.sizeNote }, p.size.join(' × ') + ' mm ', p.sizeFrom ? h('a', { href: p.sizeFrom, target: '_blank', rel: 'noreferrer', 'aria-label': `Size source for ${p.name}` }, 'source') : '(typical)'),
       h('button', { class: 'btn' + (is ? ' on' : ''), disabled: is || wait || !m, onclick: () => change('POST', 'notes', { text }) }, is ? 'In the build' : wait ? 'Added to your notes' : 'Ask agent to add it')));
   }));
   if (!list.length) $('list').append(h('p', {}, 'No part matches. Widen the price range or clear the search.'));
@@ -355,22 +363,64 @@ function wiringPage() {
       pw.unknown.length ? h('p', { class: 'small soft' }, `No current data for ${pw.unknown.join(', ')}.`) : null) : null));
 }
 
-// ---- Cart
+// ---- Cart. Real offers come from the agent. Until then the prices are rough estimates and say so.
+const cash = (n, code) => new Intl.NumberFormat('en', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol', maximumFractionDigits: n >= 1000 ? 0 : 2, minimumFractionDigits: Number.isInteger(n) || n >= 1000 ? 0 : 2 }).format(n);
+const land = (code) => { try { return new Intl.DisplayNames('en', { type: 'region' }).of(code); } catch { return code; } };
+const site = (url) => new URL(url).hostname.replace(/^www\./, '');
+const shopNow = () => { const s = S.data.shop; return s && !s.errors.length ? s : null; };
+const looseScrews = () => (S.data.model.supplies || []).some((s) => s.screws) ? [] : screwText(S.data.model);
+const loose = () => (S.data.model.supplies || []).some((s) => s.wire) ? [] : wireRows(); // wire that no line of the list covers yet
+// The totals, with an estimate for what has no offer yet.
+function sums() {
+  const s = shopNow(), c = S.data.cart, m = S.data.model; if (!s) return { code: 'USD', total: c.total, budget: m.budget || 0, rough: true };
+  return { code: s.currency, total: s.basket.total + (s.basket.estimate || 0), budget: m.budget && s.usd ? m.budget * s.usd : 0, rough: s.basket.without.length > 0 };
+}
 function buyMessage() {
-  const c = S.data.cart, m = S.data.model, rows = c.rows.filter((r) => r.qty > 0);
-  return `Hi${ui.buyer === 'Other' ? '' : ' ' + ui.buyer}, please buy these parts for my ${m.title}:\n\n` + [...rows.map((r) => `${r.qty} × ${r.name}${r.spec ? ` (${r.spec})` : ''}${r.price !== null ? `, about ${money(r.price)} each` : ''}${r.url ? `\n  ${r.url}` : ''}`), ...wireRows().map((r) => `${buyText(r)} of ${r.name}${r.gauge ? ' silicone wire' : ''}`)].join('\n') +
-    `\n\n${m.budget ? `Spend at most ${money(m.budget)} including shipping. ` : ''}If a part is out of stock, suggest one with the same specs. Show me the final order and wait for my yes before you pay.`;
+  const c = S.data.cart, m = S.data.model, s = shopNow(), t = sums(), rows = c.rows.filter((r) => r.qty > 0), to = s ? s.country : S.shop.country, open = rows.filter((r) => !s || s.basket.without.includes(r.key));
+  const need = [...open.map((r) => `${r.qty} × ${r.name}${r.spec ? ` (${r.spec})` : ''}${r.url ? `\n  ${r.url}` : ''}`), ...loose().map((r) => `${buyText(r)} of ${r.name}${r.gauge ? ' silicone wire' : ''}`), ...looseScrews()], fit = looseScrews().length ? [] : screwText(S.data.model);
+  return [`Hi${ui.buyer === 'Other' ? '' : ' ' + ui.buyer}, please buy these parts for my ${m.title}.${to ? ` Deliver to ${land(to)}.` : ''}`,
+    ...(s ? s.basket.stores.map((o) => [`From ${o.name}, about ${cash(o.total, s.currency)}${o.shipping === null ? ' before delivery' : ' with delivery'}${o.tax ? ' and import tax' : ''}:`, ...o.lines.map((l) => `${l.packs} × ${l.name}${l.pack > 1 ? `, pack of ${l.pack}` : ''}, ${cash(l.price, l.currency)} each\n  Product: ${l.title}\n${l.note || l.seen === 'search' ? `  Note: ${[l.seen === 'search' ? 'I saw this price in search results only.' : '', l.note].filter(Boolean).join(' ')}\n` : ''}  ${l.url}`)].join('\n')) : []),
+    ...(need.length ? [(s ? 'No offer yet, please find one:\n' : '') + need.join('\n')] : []),
+    ...(fit.length ? [`The screws must cover these sizes:\n${fit.join('\n')}`] : []),
+    `${s ? `Prices were checked on ${s.checked}. Before you order, open each link and check that it is the right part and version, in stock, and still costs about the same with delivery and tax. If not, suggest the cheapest offer with the same specs. ` : 'Compare a few stores, counting delivery and import tax. '}${!t.budget ? '' : t.total > t.budget ? `This is over my budget of ${cash(Math.round(t.budget), t.code)}, so tell me where I can save. ` : `Spend at most ${cash(Math.round(t.budget), t.code)} in total. `}Show me the final order and wait for my yes before you pay.`].join('\n\n');
+}
+const setShop = async (country) => { try { S.shop = await api('PUT', 'shop', { country }); ui.error = ''; } catch (e) { ui.error = e.message; } alertBar(); cartPage(); };
+function priceBar() {
+  const s = shopNow(), all = S.data.shop, ask = S.data.workspace.asked, busy = !!ask, moved = s && S.shop.country && (s.country !== S.shop.country), names = S.countries.map((c) => [c, land(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const text = busy ? ask.status === 'sent' ? 'Waiting for your agent' : 'Your agent is looking up prices' : !s ? 'Not checked yet. The prices below are rough estimates.' : moved ? `The offers below are for ${land(s.country)}. Check prices again.` : s.old ? `Checked on ${s.checked}. That is a while ago, so check again.` : `Checked in stores on ${s.checked}, in ${s.currency}.`;
+  return h('div', { class: 'pricebar' }, h('div', {}, h('label', { for: 'country' }, 'Deliver to'), h('select', { id: 'country', disabled: busy, onchange: (e) => setShop(e.target.value) }, S.shop.country ? null : h('option', { value: '', selected: true, disabled: true }, 'Choose a country'), names.map(([c, n]) => h('option', { value: c, selected: c === S.shop.country }, n)))),
+    busy ? h('button', { class: 'btn', id: 'check', onclick: () => change('DELETE', 'prices') }, 'Cancel') : h('button', { class: 'btn' + (!s || moved || s.old ? ' main' : ''), id: 'check', disabled: !S.shop.country, onclick: () => change('POST', 'prices') }, s ? 'Check prices again' : 'Check real prices'),
+    h('p', { class: 'small', role: 'status' }, text, busy && ask.status === 'sent' && !S.agent.listening ? ' No agent is listening. Ask your agent to listen for notes in Vibe Hardware.' : '', all && all.errors.length ? h('span', { class: 'soft' }, ' The price file has a mistake, so it is not used: ' + all.errors[0]) : ''));
+}
+function offerRows(r, s) { // every offer for one part, the chosen one marked
+  const line = s.basket.stores.flatMap((o) => o.lines).find((l) => l.key === r.key), picked = S.data.workspace.picks[r.key];
+  return h('tr', { class: 'offers' }, h('td', { colspan: 5 }, h('div', { role: 'radiogroup', 'aria-label': 'Offers for ' + r.name }, s.offers[r.key].map((o, i) => { const store = o.storeName;
+    return h('label', { class: 'offer' }, h('input', { type: 'radio', name: 'offer-' + r.key, id: `offer-${r.key}-${i}`, checked: !!line && line.url === o.url, onchange: () => change('PUT', 'picks', { key: r.key, url: o.url }) }),
+      h('span', {}, h('b', {}, store), ' ', h('a', { href: o.url, target: '_blank', rel: 'noreferrer' }, h('bdi', {}, o.title)), h('small', {}, [o.pack > 1 ? `Pack of ${o.pack}` : '', o.currency !== s.currency ? `Listed at ${cash(o.price, o.currency)}` : '', o.ship ? `${cash(o.ship, s.currency)} delivery` : '', o.seen === 'search' ? 'Price from search results, page not opened' : '', o.note].filter(Boolean).join('. '))), h('span', { class: 'end' }, cash(o.goods, s.currency))); })),
+    picked && s.offers[r.key].some((o) => o.url === picked) ? h('button', { class: 'link', id: 'auto-' + r.key, onclick: () => change('PUT', 'picks', { key: r.key, url: null }) }, 'Choose for me') : null));
 }
 function cartPage() {
-  const c = S.data.cart, m = S.data.model, over = m.budget && c.total > m.budget, old = view.scrollTop;
-  const bar = h('i', { class: over ? 'over' : '' }); if (m.budget) bar.style.width = Math.min(100, c.total / m.budget * 100) + '%';
+  const c = S.data.cart, m = S.data.model, s = shopNow(), t = sums(), b = s && s.basket, over = t.budget && t.total > t.budget, old = view.scrollTop, show = (n) => cash(n, t.code), about = t.rough ? 'about ' : '';
+  const bar = h('i', { class: over ? 'over' : '' }); if (t.budget) bar.style.width = Math.min(100, t.total / t.budget * 100) + '%';
   const step = (r, d) => h('button', { id: `q${d}-${r.key}`, 'aria-label': `${d > 0 ? 'One more' : 'One less'} ${r.name}`, disabled: r.qty + d < 0, onclick: () => change('PUT', 'cart', { key: r.key, qty: r.qty + d === r.needed ? null : r.qty + d }) }, d > 0 ? '+' : '−');
-  const focus = document.activeElement && document.activeElement.id;
-  view.replaceChildren(h('div', { class: 'cart' }, h('section', {}, h('div', { class: 'head' }, h('div', {}, h('h1', {}, m.title + ' cart'), h('p', {}, 'Built from the parts in the model. Sample prices, shipping not included.')), m.budget ? h('div', { class: 'meter' }, h('span', { class: 'between' }, h('span', {}, `${money(c.total)} of ${money(m.budget)}`), h('span', {}, over ? `${money(c.total - m.budget)} over` : `${money(m.budget - c.total)} left`)), h('div', {}, bar)) : null),
-    c.unpriced ? h('p', { class: 'warn' }, `${c.unpriced} ${c.unpriced === 1 ? 'part has' : 'parts have'} no price, so the total is too low.`) : null,
-    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Part', 'Used for', 'Amount'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', class: 'end' }, 'Price'))), h('tbody', {}, c.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, r.name) : r.name), h('td', { class: 'soft' }, r.use), h('td', {}, h('div', { class: 'qty' }, step(r, -1), h('span', {}, r.qty), step(r, 1))), h('td', { class: 'end' }, r.price === null ? 'No price' : money(r.price * r.qty))))), h('tfoot', {}, h('tr', {}, h('th', { scope: 'row', colspan: 3 }, 'Total'), h('th', { class: 'end' }, money(c.total)))))),
-      wireRows().length ? [h('h2', { class: 'gap' }, 'Wire'), h('p', { class: 'soft small' }, 'Lengths come from the 3D model. No price yet, so wire is not in the total.'), h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, wireRows().map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', { class: 'end' }, buyText(r)))))))] : null),
-    h('aside', {}, h('h2', {}, 'Hand off to a personal agent'), h('p', { class: 'soft' }, 'Choose the agent, then send it this message.'),
+  const lines = new Map(b ? b.stores.flatMap((o) => o.lines.map((l) => [l.key, l])) : []), focus = document.activeElement && document.activeElement.id, wires = loose(), screws = screwList(S.data.model).filter((r) => !r.included), P = s && s.plans, near = P && P.cheapest.total !== P.local.total;
+  const row = (r) => { const l = lines.get(r.key), n = s ? s.offers[r.key].length : 0, open = ui.open.has(r.key), guess = r.price === null ? 'No price' : s && s.usd ? `about ${cash(r.price * r.qty * s.usd, s.currency)}` : `about ${cash(r.price * r.qty, 'USD')}`;
+    return [h('tr', {}, h('th', { scope: 'row' }, r.name, h('small', {}, r.use)), h('td', {}, h('div', { class: 'qty' }, step(r, -1), h('span', {}, r.qty), step(r, 1))),
+      h('td', {}, l ? h('a', { href: l.url, target: '_blank', rel: 'noreferrer', title: l.title }, l.storeName) : r.url && !n ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, site(r.url)) : h('span', { class: 'soft' }, n ? '' : s ? 'No offer found' : 'Not checked')),
+      h('td', {}, n ? h('button', { class: 'link', id: 'open-' + r.key, 'aria-expanded': String(open), onclick: () => { if (!ui.open.delete(r.key)) ui.open.add(r.key); cartPage(); } }, open ? 'Hide' : n === 1 ? '1 offer' : `Compare ${n}`) : null),
+      h('td', { class: 'end' }, l ? cash(l.goods, s.currency) : r.qty ? h('span', { class: 'soft' }, guess) : '')), open && n ? offerRows(r, s) : null]; };
+  const sum = (name, value, strong) => h('tr', {}, h('th', { scope: 'row', colspan: 4, class: strong ? '' : 'plain' }, name), h(strong ? 'th' : 'td', { class: 'end' }, value)), blind = b ? b.stores.filter((o) => o.shipping === null) : [];
+  view.replaceChildren(h('div', { class: 'cart' }, h('section', {}, h('div', { class: 'head' }, h('div', {}, h('h1', {}, m.title + ' cart'), h('p', {}, s ? 'Built from the parts in the model. Your agent compared the stores.' : 'Built from the parts in the model.')), t.budget ? h('div', { class: 'meter' }, h('span', { class: 'between' }, h('span', {}, `${about}${show(t.total)} of ${show(t.budget)}`), h('span', {}, over ? `${show(t.total - t.budget)} over` : `${show(t.budget - t.total)} left`)), h('div', {}, bar)) : null),
+    priceBar(),
+    near ? h('div', { class: 'chips plans', role: 'group', 'aria-label': 'How to buy' }, [['cheapest', 'Cheapest'], ['local', `Stores in ${land(s.country)} first`]].map(([k, name]) => h('button', { class: 'chip', id: 'plan-' + k, 'aria-pressed': String(s.plan === k), onclick: () => change('PUT', 'plan', { plan: k }) }, `${name}, ${cash(P[k].total, s.currency)}`))) : null,
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Part', 'Amount', 'Store', 'Offers'].map((x) => h('th', { scope: 'col' }, x)), h('th', { scope: 'col', class: 'end' }, 'Price'))), h('tbody', {}, c.rows.flatMap(row).filter(Boolean)),
+      h('tfoot', {}, b ? [sum('Parts with an offer', show(b.goods)), sum('Delivery' + (blind.length ? `, not known for ${blind.map((o) => o.name).join(', ')}` : ''), show(b.shipping)), sum(s.tax ? `${s.tax.name || 'Tax'} on import` : 'Import tax, not checked', s.tax ? show(b.tax) : ''), b.without.length ? sum(`Estimate for ${b.without.length} without an offer`, b.estimate === null ? 'Not known' : 'about ' + show(b.estimate)) : null] : null, sum('Total', about + show(t.total), true)))),
+    c.unpriced ? h('p', { class: 'warn gap' }, `${c.unpriced} ${c.unpriced === 1 ? 'part has' : 'parts have'} no estimate.`) : null,
+    b && b.stores.length ? [h('h2', { class: 'gap' }, `${b.stores.length} ${b.stores.length === 1 ? 'order' : 'orders'}`), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Store', 'Ships from', 'Arrives in', 'Parts', 'Delivery', 'Tax'].map((x) => h('th', { scope: 'col' }, x)), h('th', { scope: 'col', class: 'end' }, 'Total'))), h('tbody', {}, b.stores.map((o) => h('tr', {}, h('th', { scope: 'row' }, o.name, o.note ? h('small', {}, o.note) : null), h('td', {}, land(o.country)), h('td', {}, o.days || 'Not known'), h('td', {}, show(o.goods)), h('td', {}, o.shipping === null ? 'Not known' : o.shipping ? show(o.shipping) : 'Free'), h('td', {}, o.tax ? show(o.tax) : 'None due'), h('td', { class: 'end' }, show(o.total))))))),
+      s.tax && (s.tax.note || s.tax.from) ? h('p', { class: 'soft small note-line' }, s.tax.note || '', ' ', s.tax.from ? h('a', { href: s.tax.from, target: '_blank', rel: 'noreferrer' }, 'Tax rule') : null) : null, h('p', { class: 'soft small' }, 'Prices, stock and exchange rates change. The store shows the final amount at checkout.')] : null,
+    screws.length ? [h('h2', { class: 'gap' }, 'Screws and nuts'), h('p', { class: 'soft small' }, looseScrews().length ? 'Counted in the 3D model. They are not in the total yet.' : 'Counted in the 3D model. The screw set in the list has to cover these.'), h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, screws.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', { class: 'num' }, `${r.count} pieces`))))))] : null,
+    wires.length ? [h('h2', { class: 'gap' }, 'Wire'), h('p', { class: 'soft small' }, 'Lengths come from the 3D model. Wire is not in the total yet.'), h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, wires.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', { class: 'end' }, buyText(r)))))))] : null),
+    h('aside', {}, h('h2', {}, 'Hand off to a personal agent'), h('p', { class: 'soft' }, s ? 'The message holds the link of every chosen offer. Choose the agent, then send it.' : 'Check real prices first, so the message holds a link for every part.'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Personal agent' }, ['Duet', 'GrokBot', 'Muse', 'Dot', 'Other'].map((n) => h('button', { class: 'chip', id: 'buyer-' + n, 'aria-pressed': String(ui.buyer === n), onclick: () => { ui.buyer = n; ui.copied = false; cartPage(); } }, n))),
       h('div', { class: 'msg', id: 'msg' }, buyMessage()), h('button', { class: 'btn main wide', id: 'copy', onclick: async (e) => { try { await navigator.clipboard.writeText(buyMessage()); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('msg')); e.target.textContent = 'Selected. Press copy'; } } }, 'Copy message'))));
   view.scrollTop = old; if (focus && $(focus)) $(focus).focus({ preventScroll: true });
@@ -432,12 +482,12 @@ function plateScene(pl) {
 function exportPage() {
   const m = S.data.model, P = S.printer, old = view.scrollTop, focus = document.activeElement && document.activeElement.id, any = m.parts.some((p) => p.source === 'printed' && p.shapes);
   thumbs.forEach((t) => t.destroy()); thumbs = [];
-  const p = any ? prints() : null, needs = p ? filament(m, p.grams) : [], c = S.data.cart, items = c.rows.filter((r) => r.qty > 0), wires = wireRows();
+  const p = any ? prints() : null, needs = p ? filament(m, p.grams) : [], c = S.data.cart, items = c.rows.filter((r) => r.qty > 0), wires = wireRows(), t = sums();
   const get = (name, text, main) => h('a', { class: 'btn' + (main ? ' main' : ''), href: file(name), download: '' }, text);
   const tick = (id, text, on) => h('label', { class: 'tick' }, h('input', { id, type: 'checkbox', checked: on, onchange: (e) => setPrinter({ [id]: e.target.checked }) }), text);
   const n = p ? p.plates.length : 0, rubber = p && m.parts.some((x) => x.source === 'printed' && (x.shapes || []).some((s) => s.finish === 'rubber'));
   view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, `Export ${m.title}`), h('p', {}, 'Everything you need outside this app: what to buy, what to print and the code.')), get('everything.zip', 'Download everything', true)),
-    h('section', { class: 'out' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, 'Shopping list'), h('p', { class: 'soft' }, `${items.length} items for ${money(c.total)} at sample prices${wires.length ? `, and ${wires.length} kinds of wire with measured lengths` : ''}.`)),
+    h('section', { class: 'out' }, h('div', { class: 'head' }, h('div', {}, h('h2', {}, 'Shopping list'), h('p', { class: 'soft' }, `${items.length} items, ${t.rough ? 'about ' : ''}${cash(t.total, t.code)}${shopNow() ? ' with delivery and tax' : '. Prices are rough estimates until you check them in the cart'}${wires.length ? `, and ${wires.length} kinds of wire with measured lengths` : ''}.`)),
       h('div', { class: 'acts' }, get('shopping-list.csv', 'Download list'), wires.length ? get('wiring.csv', 'Download wire lengths') : null, h('a', { class: 'btn', href: '#/cart/' + S.id }, 'Change amounts or hand to an agent')))),
     h('section', { class: 'out' }, h('h2', {}, '3D printing'), !any ? h('p', { class: 'soft' }, 'This project has no printed parts.') : [
       h('div', { class: 'filters' }, h('div', {}, h('label', { for: 'printer' }, 'Your printer'), h('select', { id: 'printer', onchange: (e) => setPrinter({ printer: e.target.value }) }, P.chosen ? null : h('option', { value: '', selected: true }, 'Choose your printer'), S.printers.map((x) => h('option', { value: x.id, selected: P.chosen && x.id === P.id }, `${x.name}, ${x.bed.join(' × ')} mm`)), h('option', { value: 'custom', selected: P.id === 'custom' }, 'Another size'))),
@@ -463,7 +513,7 @@ function exportPage() {
 const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: cartPage, code: codePage, export: exportPage };
 function setData(d) {
   const last = S.data && S.data.id === d.id ? S.data : null, hadModel = !!(last && last.model);
-  if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; d.code = last.code; } // keep the last good model on screen
+  if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; d.shop = last.shop; d.code = last.code; } // keep the last good model on screen
   if (last && last.model && d.model && JSON.stringify(last.model.parts) !== JSON.stringify(d.model.parts)) ui.undo = [], ui.redo = []; // the agent changed the model, old moves no longer apply
   const simOld = last && last.model && JSON.stringify(last.model.simulate);
   S.data = d; if (d.model) loadScene(d.id, d.model);
@@ -485,12 +535,12 @@ async function route() {
   const [, page, id] = location.hash.split('/'), n = ++turn;
   ui.error = '';
   if (!PAGES[page] || !S.projects.some((p) => p.id === id)) { S.page = 'projects'; document.title = 'Vibe Hardware'; draw(); return; }
-  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], redo: [], live: null, sim: null, hidden: new Set(), full: false, prog: null, file: null });
+  if (S.id !== id) Object.assign(ui, { sel: null, point: null, undo: [], redo: [], live: null, sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null });
   const d = await api('GET', 'projects/' + id); if (n !== turn) return;
   S.page = page; S.id = id; S.data = null; view.replaceChildren(); setData(d);
   if (!d.model) draw(); else document.title = d.model.title + ' · Vibe Hardware';
 }
-async function state() { const s = await api('GET', 'state'); S.projects = s.projects; S.catalog = s.catalog; S.cat = new Map(s.catalog.map((p) => [p.id, p])); S.agent = s.agent; S.printers = s.printers; S.printer = s.printer; S.computer = s.computer; }
+async function state() { const s = await api('GET', 'state'); S.projects = s.projects; S.catalog = s.catalog; S.cat = new Map(s.catalog.map((p) => [p.id, p])); S.agent = s.agent; S.printers = s.printers; S.printer = s.printer; S.shop = s.shop; S.countries = s.countries; S.computer = s.computer; }
 async function refresh(id) { if (id !== S.id || S.page === 'projects') { if (S.page === 'projects') { await state(); draw(); } return; } const d = await api('GET', 'projects/' + id); if (S.id === id && S.page !== 'projects') setData(d); }
 
 const oops = (e) => { ui.error = e.message; alertBar(); };
@@ -501,7 +551,8 @@ const live = new EventSource('/api/events');
 live.addEventListener('project', (e) => refresh(JSON.parse(e.data).id).catch(oops));
 live.addEventListener('projects', () => state().then(() => { if (S.page === 'projects') draw(); else { top(); buildParts(); } }).catch(oops));
 live.addEventListener('printer', (e) => { S.printer = JSON.parse(e.data); if (S.page === 'export') exportPage(); });
-live.addEventListener('agent', (e) => { S.agent = JSON.parse(e.data); agentBar(); if (S.page === 'code' && S.data && S.data.model) codePage(); });
+live.addEventListener('shop', (e) => { S.shop = JSON.parse(e.data); if (S.page === 'cart' && S.data && S.data.model) cartPage(); });
+live.addEventListener('agent', (e) => { S.agent = JSON.parse(e.data); agentBar(); if (S.page === 'cart' && S.data && S.data.model) cartPage(); if (S.page === 'code' && S.data && S.data.model) codePage(); });
 live.addEventListener('computer', (e) => { S.computer = JSON.parse(e.data); if (S.page === 'code' && S.data && S.data.model) codePage(); });
 live.onerror = () => { S.offline = true; agentBar(); };
 live.onopen = () => { if (S.offline) { S.offline = false; state().then(() => { agentBar(); if (S.id) refresh(S.id); }).catch(oops); } };

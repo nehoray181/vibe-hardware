@@ -1,6 +1,7 @@
 // Reads and checks model.json, the file the agent owns. All lengths are millimetres, y is up.
 import { simErrors, powerBudget } from '../web/sim.js';
 import { pinNames } from '../web/wires.js';
+import { screwErrors } from '../web/screws.js';
 import { Bench } from '../web/bench3d.js';
 import { area, contains, toEdge } from '../web/polygon.js';
 
@@ -112,6 +113,7 @@ export function checkModel(m, catalog) {
       if (!texts(c.before) || !texts(c.after)) errors.push(`${w}: "before" and "after" must be lists of steps`);
     });
   }
+  if (m.screws !== undefined) errors.push(...screwErrors(m.screws, ids));
   if (m.simulate !== undefined) errors.push(...simErrors(m.simulate, ids));
   if (m.wiring !== undefined) {
     if (!Array.isArray(m.wiring)) errors.push('"wiring" must be a list');
@@ -132,6 +134,7 @@ function checkWire(w, i, ids, catalog, errors, warnings) {
   if (!ok) return;
   const A = catalog.get(ids.get(a).catalog), B = catalog.get(ids.get(b).catalog);
   if (w.count !== undefined && !(Number.isInteger(w.count) && w.count > 0 && w.count <= 50)) errors.push(`${at}: "count" must be a whole number above 0`);
+  if (w.via !== undefined && !(Array.isArray(w.via) && w.via.length && w.via.length <= 50 && w.via.every(vec))) errors.push(`${at}: "via" must be a list of up to 50 points like [x, y, z]`);
   for (const [part, c, pin] of [[ids.get(a), A, ap], [ids.get(b), B, bp]]) { const known = { ...(c ? c.pins : {}), ...part.pins }; if (Object.keys(known).length && !pinNames(pin).some((n) => Object.hasOwn(known, n))) warnings.push(`${at}: ${part.id} has no pin "${pin}". Its pins are ${Object.keys(known).join(', ')}`); }
   if (w.kind === 'power') {
     if (!num(w.volts)) { warnings.push(`${at}: ${w.from} to ${w.to} has no "volts"`); return; }

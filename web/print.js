@@ -11,7 +11,7 @@ const grow = (tris) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; fo
 const volume = (tris) => tris.reduce((s, [a, b, c]) => s + dot(a, cross(b, c)), 0) / 6;
 
 // Closed shells with every triangle facing out and matching corners exactly equal.
-function shells(shapes) {
+export function shells(shapes) {
   const S = Bench.STRIDE;
   return Bench.solids(shapes).map(({ shape, V, axes, at }) => {
     const seen = new Map(), key = (x, y, z) => x + ',' + y + ',' + z, weld = (i) => { // points closer than 0.001 mm are the same corner
@@ -29,7 +29,7 @@ function shells(shapes) {
 }
 
 // Is point p inside a shell, or within tol of it?
-function inside(s, p, tol = 0) {
+export function inside(s, p, tol = 0) {
   for (let k = 0; k < 3; k++) if (p[k] < s.lo[k] - tol || p[k] > s.hi[k] + tol) return false;
   const m = s.shape, d = sub(p, s.at), [x, y, z] = s.axes.map((a) => dot(d, a));
   if (m.shape === 'sphere') return Math.hypot(x, y, z) <= m.radius + tol;

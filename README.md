@@ -50,7 +50,7 @@ Hide the covers and play the simulation. Here one ball rolls down the ramp and t
 
 | Parts | Wiring | Cart |
 |---|---|---|
-| ![Parts catalog with 3D models and sample prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with the budget and a message for a shopping agent](docs/images/cart.png) |
+| ![Parts catalog with 3D models and estimated prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with the budget and a message for a shopping agent](docs/images/cart.png) |
 
 ### 5. Put the code on the board
 
@@ -76,7 +76,7 @@ If no agent is waiting, sent notes stay queued.
 
 The Export tab gives you everything you need outside the app. No agent is involved.
 
-- **Shopping list:** a CSV with parts, amounts and metres of wire per gauge, plus a list with the length of every wire.
+- **Shopping list:** a CSV with parts, amounts and metres of wire per gauge and every screw, plus lists with the length of every wire and the place of every screw.
 - **3D printing:** choose your printer or type a bed size. The app turns each piece to its best side, arranges the pieces on the bed and shows how many prints it takes. Each print downloads as 3MF or STL.
 - Pieces larger than the bed are cut into flat sections to glue, unless you turn that off. Rubber parts go on their own prints for flexible filament.
 - **Code:** every program as files.
@@ -110,14 +110,16 @@ Your project is always on disk in `hardware/`. The File menu adds three things o
 |---|---|
 | `hardware/<id>/model.json` | The agent: parts, shapes, wiring ([format](skills/vibe-hardware/model-format.md)) |
 | `hardware/<id>/workspace.json` | The workspace: your notes, moves and cart changes |
+| `hardware/<id>/prices.json` | The agent: real offers with links, for one delivery country |
 | `hardware/<id>/code/` | The agent, or you: the programs |
-| `hardware/settings.json` | The workspace: your printer and the address of your Raspberry Pi |
+| `hardware/settings.json` | The workspace: your printer, the country to deliver to and the address of your Raspberry Pi |
 
 ## Good to know
 
 - The server listens on your computer only and refuses requests from other sites. The page loads its font from Google Fonts; everything else is local.
-- Catalog prices are samples. The main size of a catalog part comes from a linked page where there is one; small details are drawn by eye. Measure the real part before you print a mount for it.
+- Catalog prices are rough estimates. Real offers, with links, delivery and import tax, are looked up by your agent when you press Check real prices in the cart. They are as good as the pages it could read, so look at the final amount in the store. The main size of a catalog part comes from a linked page where there is one; small details are drawn by eye. Measure the real part before you print a mount for it.
 - Cable lengths follow a computed route through the 3D model, with 15% slack. Pin positions on clone boards can differ, so check a long or tight run with a string.
+- Screws and nuts have standard sizes, and the check compares them with the holes in the model. A real part can have other holes or shallower threads, so try one screw by hand first.
 - The simulation calculates throw distance, drive speed and power use from estimates. It does not check strength, collisions or heat.
 - The example projects are plans. Nobody has built or tested them. Check datasheets before you connect power.
 - The cart buys nothing. It writes a message for a shopping agent of your choice.

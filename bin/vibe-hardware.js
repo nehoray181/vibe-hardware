@@ -11,6 +11,7 @@ import { machine, upload } from '../src/code.js';
 import { filament } from '../web/print.js';
 import { report } from '../web/sim.js';
 import { routeWires, wireList } from '../web/wires.js';
+import { screwList, screwProblems } from '../web/screws.js';
 
 const HELP = `Vibe Hardware: a local 3D workspace you share with your agent.
 
@@ -20,7 +21,7 @@ const HELP = `Vibe Hardware: a local 3D workspace you share with your agent.
 
 For the agent:
   vibe-hardware list                    Projects and open notes
-  vibe-hardware wait [project]          Block until the person presses Send or Upload, then print it as JSON
+  vibe-hardware wait [project]          Block until the person sends notes, an upload or a price check, then print it as JSON
   vibe-hardware notes <project>         Every note as JSON
   vibe-hardware reply <project> <note> "<text>" [--open]
                                         Answer a note and mark it done (--open keeps it open)
@@ -28,6 +29,7 @@ For the agent:
   vibe-hardware check <project>         Check model.json and the wiring
   vibe-hardware simulate <project>      Power use, throw distance or drive speed as JSON
   vibe-hardware wires <project>         Length of every wire and how much to buy
+  vibe-hardware screws <project>        Every screw and nut, and where it goes
   vibe-hardware print <project>         How many prints on the person's printer, and what is on each
   vibe-hardware export <project> [file] Write everything.zip, or one file such as plate-1.3mf, here
   vibe-hardware boards                  Connected boards and upload tools on this computer
@@ -36,11 +38,13 @@ For the agent:
                                         compiles, --setup installs what is missing: ask first)
   vibe-hardware parts [--max 20] [--min 0] [--type Motion] [--search servo]
   vibe-hardware cart <project>          The shopping list as JSON
+  vibe-hardware prices <project> [--country IL] [--currency ILS]
+                                        What to look up, or a check of prices.json and the cheapest order
 
 Projects live in ./hardware. Use --dir to pick another folder.`;
 
 let parsed;
-try { parsed = parseArgs({ allowPositionals: true, options: { dir: { type: 'string', default: 'hardware' }, port: { type: 'string' }, open: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, max: { type: 'string' }, min: { type: 'string' }, type: { type: 'string' }, search: { type: 'string' }, timeout: { type: 'string' }, build: { type: 'boolean' }, setup: { type: 'boolean' } } }); }
+try { parsed = parseArgs({ allowPositionals: true, options: { dir: { type: 'string', default: 'hardware' }, port: { type: 'string' }, open: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, max: { type: 'string' }, min: { type: 'string' }, type: { type: 'string' }, search: { type: 'string' }, timeout: { type: 'string' }, build: { type: 'boolean' }, setup: { type: 'boolean' }, country: { type: 'string' }, currency: { type: 'string' } } }); }
 catch (e) { console.error(`${e.message}\nRun with --help to see the options`); process.exit(1); }
 const { values: o, positionals: [cmd, ...args] } = parsed;
 const store = new Store(o.dir), print = (v) => console.log(JSON.stringify(v, null, 2));
@@ -89,12 +93,16 @@ const commands = {
   notes() { print(store.workspace((store.need(need(args[0], 'project')), args[0])).notes.filter((n) => n.status !== 'draft')); },
   reply() { store.reply(need(args[0], 'project'), need(args[1], 'note id'), need(args[2], 'reply text'), !o.open); console.log('Replied'); },
   'apply-moves'() { print(store.applyMoves(need(args[0], 'project'))); },
-  check() { const { errors, warnings } = store.model(need(args[0], 'project')); print({ ok: !errors.length, errors, warnings }); if (errors.length) process.exitCode = 1; },
+  check() { const { model, errors, warnings } = store.model(need(args[0], 'project')); print({ ok: !errors.length, errors, warnings: [...warnings, ...(model && !errors.length ? screwProblems(model, catalog) : [])] }); if (errors.length) process.exitCode = 1; },
   simulate() { const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]); print(report(model, catalog)); },
   wires() {
     const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]);
     const moves = Object.fromEntries(Object.entries(store.workspace(args[0]).moves).map(([k, v]) => [k, v.by])), r = routeWires(model, catalog, moves);
     print({ lengthsAre: 'mm along the 3D model. "cut" adds 15% slack and 20 mm at each end; "buy" is in metres', wires: r.map((x) => ({ from: model.wiring[x.i].from, to: model.wiring[x.i].to, wire: x.text, conductors: x.count, measured: Math.round(x.length), cut: x.cut, pinKnown: x.exact })), buy: wireList(r) });
+  },
+  screws() {
+    const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]);
+    print({ keyIs: 'hex key in mm', screws: screwList(model).map(({ id, ...r }) => r) });
   },
   print() {
     const v = store.view((store.need(need(args[0], 'project')), args[0])), setup = store.printer(); if (!v.model) throw new UserError(v.errors[0]);
@@ -116,9 +124,21 @@ const commands = {
   },
   parts() {
     const w = (o.search || '').toLowerCase(), lo = o.min ? number(o.min, '--min') : 0, hi = o.max ? number(o.max, '--max') : Infinity;
-    print({ pricesAre: 'samples, not live quotes', parts: catalogList.filter((p) => p.price >= lo && p.price <= hi && (!o.type || p.type.toLowerCase() === o.type.toLowerCase()) && `${p.id} ${p.name} ${p.spec} ${p.type}`.toLowerCase().includes(w)).map(({ shapes, ...p }) => p) });
+    print({ pricesAre: 'rough estimates in USD, not looked up. Real offers go in prices.json', parts: catalogList.filter((p) => p.price >= lo && p.price <= hi && (!o.type || p.type.toLowerCase() === o.type.toLowerCase()) && `${p.id} ${p.name} ${p.spec} ${p.type}`.toLowerCase().includes(w)).map(({ shapes, ...p }) => p) });
   },
-  cart() { const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]); print({ pricesAre: 'samples unless the part sets its own price', budget: model.budget ?? null, ...cartOf(model, catalog, store.workspace(args[0]).cart) }); },
+  prices() {
+    const id = need(args[0], 'project'); store.need(id);
+    if (o.country || o.currency) { const country = (o.country || store.shop().country).toUpperCase(); store.setShop({ country, currency: o.currency?.toUpperCase() }); }
+    const v = store.view(id), want = store.wanted(id), s = v.shop;
+    if (!want.country) throw new UserError('Ask the person which country to deliver to, then run this again with --country');
+    if (!s) { print({ ...want, next: 'Look these up and write the file. The skill explains the format' }); return; }
+    const plan = (b) => ({ total: b.total, goods: b.goods, shipping: b.shipping, tax: b.tax, orders: b.stores.map((x) => ({ store: x.name, shipping: x.shipping ?? 'not known', tax: x.tax, total: x.total, items: x.lines.map((l) => `${l.packs} × ${l.title}`) })), withoutOffer: b.without, roughEstimateForThose: b.estimate });
+    print({ ok: !s.errors.length, errors: s.errors, warnings: s.warnings, ...(s.errors.length ? {} : { deliverTo: s.country, currency: s.currency, checked: s.checked, cheapest: plan(s.plans.cheapest), fromStoresInTheCountry: plan(s.plans.local) }) });
+    if (s.errors.length) { process.exitCode = 1; return; }
+    if (s.country !== want.country) throw new UserError(`These offers are for ${s.country}, but the person wants delivery to ${want.country}. Look them up again`);
+    if (v.workspace.asked && !s.old && Date.now() - fs.statSync(want.file).mtimeMs < Date.now() - Date.parse(v.workspace.asked.at)) store.cancelPrices(id); // written after the person asked, so the request is done
+  },
+  cart() { const { model, errors } = store.model(need(args[0], 'project')); if (!model) throw new UserError(errors[0]); print({ pricesAre: 'rough estimates in USD. Real offers: the prices command', budget: model.budget ?? null, ...cartOf(model, catalog, store.workspace(args[0]).cart) }); },
 };
 
 try {

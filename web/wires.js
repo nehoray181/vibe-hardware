@@ -69,8 +69,8 @@ export function routeWires(model, catalog, moves = {}) {
     return name ? { id: q.p.id, exact: true, p: add(Bench.rotate(q.pins[name], q.p.rotate || [0, 0, 0]), q.at) } : { id: q.p.id, exact: false, p: [(q.lo[0] + q.hi[0]) / 2, q.hi[1], (q.lo[2] + q.hi[2]) / 2] };
   };
   return wires.map((w, i) => {
-    const a = end(w.from), b = end(w.to), path = find(at(a.p), at(b.p), used); path.forEach((c) => { used[c] = 1; });
-    const cells = path.slice(1, -1).map(mid), line = rounded([a.p, ...cells, b.p], cell * 1.4), length = pathLength(line);
+    const a = end(w.from), b = end(w.to), via = w.via || [], leg = (p, q) => { const path = find(at(p), at(q), used); path.forEach((c) => { used[c] = 1; }); return path.slice(1, -1).map(mid); };
+    const cells = via.length ? [...leg(a.p, via[0]), ...via, ...leg(via[via.length - 1], b.p)] : leg(a.p, b.p), line = rounded([a.p, ...cells, b.p], cell * 1.4), length = pathLength(line);
     // neighbours in a bundle are drawn next to each other
     const g = i % 9, lane = [(g % 3 - 1) * cell * .28, Math.floor(g / 3) * cell * .22, (g % 3 - 1) * cell * .28], drawn = rounded([a.p, ...cells.map((c) => add(c, lane)), b.p], cell * 1.4);
     const text = w.wire || '', gauge = +(/(\d+)\s*AWG/i.exec(text) || [])[1] || null, color = (COLORS.exec(text) || [])[1], count = w.count || (/\s\/\s/.test(w.from) || /\s\/\s/.test(w.to) ? 2 : 1);

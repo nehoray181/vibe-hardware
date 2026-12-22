@@ -188,14 +188,16 @@ export const Bench = (() => {
   // ---- scenes
   const cache = new Map(), built = (id) => cache.get(id);
   // Register or replace a scene. parts: [{id, shapes, at, rotate}] in mm, or {id, mesh} with a finished mesh in cm.
+  // A screw also has {kind, follows, out}: it moves with the part "follows", is selected by its kind, and leaves along "out" (mm) when exploded.
   // Shapes marked "moving" (a shaft, a servo horn) turn on their own; without any, the whole part turns.
   function load(id, list) {
     const old = cache.get(id); if (old) for (const p of old.parts) for (const m of [p.fixed, p.moving]) if (m) { drop(m.V); drop(m.L); }
     const parts = list.map((p) => {
       if (p.mesh) return { id: p.id, at: ZERO, rotate: ZERO, fixed: p.mesh, moving: null, box: bounds([p.mesh.V]) };
       const mv = p.shapes.filter((s) => s.moving), fixed = buildMesh(p.shapes.filter((s) => !s.moving), p), moving = mv.length ? buildMesh(mv, p) : null;
-      return { id: p.id, at: cm(p.at), rotate: p.rotate || ZERO, fixed, moving, box: bounds(moving ? [fixed.V, moving.V] : [fixed.V]) };
+      return { id: p.id, kind: p.kind, follows: p.follows, out: p.out && cm(p.out), at: cm(p.at), rotate: p.rotate || ZERO, fixed, moving, box: bounds(moving ? [fixed.V, moving.V] : [fixed.V]) };
     });
+    for (const p of parts) if (p.follows) p.host = parts.find((q) => q.id === p.follows);
     const lo = [0, 1, 2].map((k) => Math.min(...parts.map((p) => p.box.lo[k]))), hi = [0, 1, 2].map((k) => Math.max(...parts.map((p) => p.box.hi[k])));
     cache.set(id, { parts, mid: mul(add(lo, hi), .5), rad: Math.hypot(...sub(hi, lo)) / 2, floor: lo[1], size: sub(hi, lo).map((v) => Math.round(v * 10)) });
   }
@@ -230,12 +232,16 @@ export const Bench = (() => {
     boot();
     const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, model: o.model, pose: null, line: null };
     let cam = {};
-    const off = (p) => { const g = built(v.model), u = (o.offsets && o.offsets()[p.id]) || ZERO; if (!v.explode) return u; const e = mul(sub(p.box.mid, g.mid), v.explode); return [u[0] + e[0], u[1] + Math.max(e[1], -p.box.lo[1]), u[2] + e[2]]; };
+    const APART = .8, base = (p) => { const g = built(v.model), u = (o.offsets && o.offsets()[p.id]) || ZERO; if (!v.explode) return u; const e = mul(sub(p.box.mid, g.mid), v.explode); return [u[0] + e[0], u[1] + Math.max(e[1], -p.box.lo[1]), u[2] + e[2]]; };
+    const pulled = (p) => p.host ? add(base(p.host), mul(p.out, v.explode / APART)) : base(p);
+    // in the exploded view everything rises until the screws under the bottom part clear the floor
+    const off = (p) => { const q = pulled(p); if (!v.explode) return q; const g = built(v.model); return add(q, [0, Math.max(0, ...g.parts.filter((s) => s.host && !lost(s)).map((s) => g.floor - s.box.lo[1] - pulled(s)[1])), 0]); };
+    const lost = (p) => { const h = o.hidden && o.hidden(); return !!h && (h.has(p.id) || h.has(p.kind) || h.has(p.follows)); };
     // pose: {partId: {angle, axis, pivot, slide}} with axis and pivot in the part's own frame, mm and degrees
     const mats = (p) => {
-      const u = off(p), a = v.pose && v.pose[p.id]; if (!a) { const t = shift(u); return [t, t]; }
+      const q = p.host || p, u = off(p), a = v.pose && v.pose[q.id]; if (!a) { const t = shift(u); return [t, t]; }
       const s = add(u, cm(a.slide)); if (!a.angle) { const t = shift(s); return [t, t]; }
-      const t = turn(rot(a.axis, p.rotate), a.angle, add(p.at, rot(cm(a.pivot), p.rotate)), s); return [p.moving ? shift(s) : t, t];
+      const t = turn(rot(a.axis, q.rotate), a.angle, add(q.at, rot(cm(a.pivot), q.rotate)), s); if (p.host) return q.moving ? [shift(s), t] : [t, t]; return [p.moving ? shift(s) : t, t];
     };
     function setup() {
       const W = cv.clientWidth || 200, H = cv.clientHeight || 150, g = built(v.model), a = W / H, f = Math.tan(14 * D);
@@ -254,7 +260,7 @@ export const Bench = (() => {
       const d = norm(add(add(mul(cam.right, (x / cam.W * 2 - 1) * cam.f * cam.a), mul(cam.up, (1 - y / cam.H * 2) * cam.f)), mul(cam.back, -1)));
       let best = null;
       for (const q of built(v.model).parts) {
-        if (o.hidden && o.hidden().has(q.id)) continue;
+        if (lost(q)) continue;
         const e = sub(cam.eye, off(q)); // skip parts whose bounding box the ray misses
         let t0 = 0, t1 = 1e9; for (let k = 0; k < 3; k++) { const i = 1 / (d[k] || 1e-9), a = (q.box.lo[k] - e[k]) * i, b = (q.box.hi[k] - e[k]) * i; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
         if (t0 > t1) continue;
@@ -263,7 +269,7 @@ export const Bench = (() => {
           const h = cross(d, e2), k = dot(e1, h); if (Math.abs(k) < 1e-12) continue;
           const s = sub(e, a), u = dot(s, h) / k; if (u < 0 || u > 1) continue;
           const w = cross(s, e1), t2 = dot(d, w) / k; if (t2 < 0 || u + t2 > 1) continue;
-          const t = dot(e2, w) / k; if (t > 0 && (!best || t < best.t)) best = { t, id: q.id, p: add(e, mul(d, t)) };
+          const t = dot(e2, w) / k; if (t > 0 && (!best || t < best.t)) best = { t, id: q.kind || q.id, on: q.follows, p: add(e, mul(d, t)) };
         }
       }
       return best;
@@ -292,8 +298,7 @@ export const Bench = (() => {
       if (dead) { g2.font = 16 * dpr + 'px sans-serif'; g2.fillText('3D needs WebGL 2 in this browser', 20 * dpr, 40 * dpr); return; }
       if (glc.width < w || glc.height < h) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); }
       const g = built(v.model), sel = o.selected && o.selected(), still = shift(ZERO), draws = [];
-      const gone = o.hidden ? o.hidden() : null;
-      for (const p of g.parts) { if (gone && gone.has(p.id)) continue; const [a, b] = mats(p); draws.push([p.fixed, a, p.id === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
+      for (const p of g.parts) { if (lost(p)) continue; const [a, b] = mats(p); draws.push([p.fixed, a, !!sel && (p.id === sel || p.kind === sel), !!sel && p.kind === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
       for (const V of cables()) draws.push([{ V }, still, false]);
       // what the light sees
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(depth.prog); gl.uniformMatrix4fv(depth.S, false, cam.S);
@@ -311,6 +316,11 @@ export const Bench = (() => {
       for (const [m, T, on] of draws) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), on ? .7 : 0]); put(m.V, gl.TRIANGLES); }
       gl.enable(gl.BLEND); gl.depthMask(false);
       for (const [m, T] of draws) if (m.L) { gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0002); put(m.L, gl.LINES); }
+      if (draws.some((x) => x[3])) { // chosen screws show through everything
+        gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
+        for (const [m, T, , through] of draws) if (through) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), .7]); put(m.V, gl.TRIANGLES); }
+        gl.enable(gl.BLEND); gl.depthMask(false);
+      }
       if (v.line) { gl.uniformMatrix4fv(U.T, false, still); pass(1, [...hex('#1f5fe0'), .9]); put(v.line, gl.LINES); }
       gl.disable(gl.BLEND); gl.depthMask(true);
       g2.drawImage(glc, 0, glc.height - h, w, h, 0, 0, w, h);

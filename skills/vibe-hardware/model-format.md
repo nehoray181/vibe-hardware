@@ -22,6 +22,8 @@ Millimetres and degrees. `y` is up and the ground is `y = 0`. Colors look like `
 }
 ```
 
+A supply that covers the wire of the project also gets `"wire": true`, and one that covers its screws gets `"screws": true`.
+
 ## Parts
 
 | Field | Meaning |
@@ -31,7 +33,7 @@ Millimetres and degrees. `y` is up and the ground is `y = 0`. Colors look like `
 | `catalog` | An id from the `parts` command. Gives the shape, size, price, voltage limits and typical current |
 | `shapes` | Your own geometry. Needed without `catalog`; replaces the catalog shape if both are set |
 | `at`, `rotate` | Place the whole part. Rotation is around x, then y, then z |
-| `qty`, `use`, `price`, `url` | For the cart |
+| `qty`, `use`, `price`, `url` | For the cart. `price` is a rough estimate in US dollars; real offers go in [prices.json](#prices) |
 | `electric` | For a part without `catalog`: `{ "mA": 120, "peakmA": 500, "stallmA": 1800 }`. A supply has `{ "source": true, "maxmA": 2000, "mAh": 2600 }`, a converter `{ "converter": 0.9, "maxmA": 3000 }` where 0.9 is its efficiency |
 
 A catalog part's origin is the middle of its underside, so `at` is the point it stands on. `parts` prints each part's `size` in mm and `sizeFrom`, the page it comes from. Leave the parts' own `shapes` out unless the real part looks different; to stand a part up, use `rotate`.
@@ -56,6 +58,29 @@ Any shape can also have:
 
 Model what matters for the build at true size: wall thickness, holes, mounts, clearances, shafts. Look up the size of a real part on a page you open, and do not guess it. Make parts touch what holds them; nothing should float or pass through something else. Two faces in exactly the same plane flicker, so offset one by 0.1 mm.
 
+## Screws
+
+Put every screw and nut in the top-level list `screws`. They are drawn in 3D, counted and checked against the holes. Do not draw them as shapes of a part.
+
+```json
+"screws": [
+  { "size": "M3", "length": 12, "holds": ["lid", "case"], "into": [0, -1, 0], "at": [[-40, 30, 20], [40, 30, 20]] },
+  { "size": "M4", "length": 16, "head": "button", "nut": 10, "holds": ["arm", "socket"], "into": [0, 0, 1], "at": [[83, 392, 4]] },
+  { "size": 5, "length": 50, "wall": true, "holds": ["bracket"], "into": [0, 0, -1], "at": [[0, 200, 8]] }
+]
+```
+
+- `at`: one point per screw in model millimetres, on the surface under the head. For `countersunk` and `set` it is the top of the screw. `into` is the direction the screw goes in. The points do not move with a part, so update them after a move.
+- `holds`: the parts it joins, the one under the head first. The screw moves, hides and explodes with that part. Set `moves` to another part id if it turns with that one instead.
+- `size`: M2, M2.5, M3, M4, M5, M6 or M8. A plain number is the diameter in mm of a pointed screw for wood, plastic or a wall plug.
+- `head`: `socket` (default), `button`, `pan`, `countersunk` or `set`. A pointed screw has `pan` (default) or `countersunk`.
+- `nut`: distance in mm from the head to the near side of the nut.
+- `from`: the part it comes with, such as the screws in a servo bag. It is then left off the shopping list.
+- `wall`: true if it goes on into a wall or another surface that is not in the model.
+- `note`: anything to know when fitting it.
+
+`VH check` reports a screw that is too short, a hole it cannot pass or cannot bite in, a head or tip that hits something, and small holes without a screw. Give a hole for something else a `use`, such as `{ "at": [0, 0], "radius": 2.2, "use": "shaft" }`.
+
 ## Printing
 
 The Export tab prints every part with `"source": "printed"`:
@@ -69,6 +94,8 @@ The Export tab prints every part with `"source": "printed"`:
 `from` and `to` are `partId.pin`. `kind` is `power`, `signal` or `ground`. Put `volts` on every power wire and the direction it flows in `from` and `to`. Use the pin names that `parts` lists under `power`, or the voltage check cannot match them; all pins are listed under `pins`.
 
 Every wire is drawn in 3D and measured from pin to pin, along surfaces and around parts. Start `wire` with the gauge and colour, such as `20 AWG red`, so the shopping list can add up the lengths. `M+ / M-` counts as two wires; `"count": 3` sets another number. Give your own parts `"pins": { "+": [x, y, z] }` in the part's own frame, or the length is measured from the middle of the part.
+
+To lead a wire through a channel or a hole, add `"via": [[x, y, z], ...]` in model millimetres. The wire finds its own way to the first point, runs straight from each point to the next, and finds its own way from the last one. Give the channel real geometry too: walls, and a hole wherever a wire passes a plate. The points do not move with a part, so check them after a move.
 
 ## Code
 
@@ -88,6 +115,34 @@ One entry per program. A board can have several, such as a parts test and the re
 - `board` is the id of the part it runs on. For a board that is not in the catalog, or another version of it, set `fqbn`, the board name that `arduino-cli board listall` prints. The catalog's Arduino Uno R4 is the Minima; for the WiFi one use `arduino:renesas_uno:unor4wifi`. For another small Linux computer set `"upload": "ssh"`.
 - `libraries` are Arduino Library Manager names with a version. Leave it out when the board's own functions are enough.
 - `before` and `after` are the steps shown next to the Upload button.
+
+## Prices
+
+Real offers are in `prices.json`, next to `model.json`. It belongs to one delivery country, so it is not part of a project file. The `prices` command prints the item keys and names, and checks the file.
+
+```json
+{
+  "version": 1, "country": "IL", "currency": "ILS", "checked": "2026-01-31",
+  "rates": { "USD": 3.5 },
+  "tax": { "name": "VAT", "percent": 18, "freeUpTo": { "amount": 75, "currency": "USD" }, "shippingTaxed": true, "from": "https://example.org/tax-rule", "note": "One line about the rule." },
+  "stores": {
+    "partshop": { "name": "Part Shop", "country": "IL", "taxIncluded": true, "shipping": { "price": 30, "currency": "ILS", "freeFrom": 300 }, "days": "2 to 5 days", "from": "https://example.org/delivery" }
+  },
+  "items": {
+    "servo": { "name": "SG90 micro servo", "offers": [
+      { "store": "partshop", "title": "The product title on the page", "url": "https://example.org/sg90", "price": 12.5, "currency": "ILS", "pack": 1, "seen": "page", "note": "Choose the 180° version" }
+    ] }
+  }
+}
+```
+
+The numbers above only show the format. Do not copy them.
+
+- `rates`: what one unit of each other currency is worth in `currency`. Always include `USD`, because the estimates and the budget are in dollars.
+- `tax`: due on an order from a store with `"taxIncluded": false` when its goods cost more than `freeUpTo`. `shippingTaxed` says whether delivery is taxed too. `fee` is an optional fixed handling fee in `currency` for each taxed order.
+- `stores`: `country` is where it ships from. Set `shipping` to `null` when you could not find it; the page then says so. `freeFrom`, the order value from which delivery is free, is optional. If that is all you know, set only the `price` inside `shipping` to `null`.
+- `items`: the key and the exact `name` that the `prices` command prints. If the name changes later, its offers are ignored.
+- An offer's `price` is for one pack of `pack` pieces. `shipping` on an offer is a delivery charge for that line only. `seen` is `page` when you opened the product page, or `search` when the price came from search results.
 
 ## Simulation
 

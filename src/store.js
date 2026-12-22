@@ -1,11 +1,14 @@
 // Everything on disk. Each project is a folder:
 //   model.json      written by the agent
+//   prices.json     written by the agent: real offers for the cart
 //   workspace.json  written by this program: notes, moves and cart changes made by the person
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkModel, cartOf } from './model.js';
+import { shopOf, COUNTRIES } from './prices.js';
+import { routeWires, wireList } from '../web/wires.js';
 import { UserError } from './error.js';
 import { boardOf, checkCode, checkFiles, readFiles, HOST } from './code.js';
 
@@ -50,7 +53,7 @@ export class Store {
     return { model: errors.length ? null : model, errors, warnings };
   }
   workspace(id) {
-    const blank = { version: 1, notes: [], moves: {}, cart: {}, uploads: {} };
+    const blank = { version: 1, notes: [], moves: {}, cart: {}, picks: {}, uploads: {} };
     const f = this.file(id, 'workspace.json');
     if (!fs.existsSync(f)) return blank;
     try { return { ...blank, ...JSON.parse(fs.readFileSync(f, 'utf8')) }; } catch (e) { throw new UserError(`${f} is damaged: ${e.message}`); }
@@ -74,7 +77,7 @@ export class Store {
       return result;
     } finally { fs.rmdirSync(lock); }
   }
-  stamp(id) { return [stat(this.file(id, 'model.json')), stat(this.file(id, 'workspace.json')), ...this.codeStamps(this.file(id, 'code'), 0)].join('|'); }
+  stamp(id) { return [stat(this.file(id, 'model.json')), stat(this.file(id, 'workspace.json')), stat(this.file(id, 'prices.json')), ...this.codeStamps(this.file(id, 'code'), 0)].join('|'); }
   codeStamps(dir, depth) {
     try { return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => { const f = path.join(dir, d.name); return d.isDirectory() ? depth < 4 ? this.codeStamps(f, depth + 1) : [] : d.isFile() ? [f + stat(f)] : []; }); } catch { return []; }
   }
@@ -96,6 +99,29 @@ export class Store {
     if (typeof host !== 'string' || (host && !HOST.test(host))) throw new UserError('Write the address as name@address, such as pi@raspberrypi.local');
     fs.mkdirSync(this.root, { recursive: true }); writeJson(path.join(this.root, 'settings.json'), { ...this.settings(), host });
   }
+  // ---- shopping: where to deliver is shared by all projects, the offers belong to one
+  shop() { const s = this.settings().shop || {}; return Object.hasOwn(COUNTRIES, s.country || '') ? { country: s.country, currency: /^[A-Z]{3}$/.test(s.currency || '') ? s.currency : COUNTRIES[s.country] } : { country: '', currency: '' }; }
+  setShop({ country, currency }) {
+    if (typeof country !== 'string' || !Object.hasOwn(COUNTRIES, country)) throw new UserError(`Choose the country to deliver to, as a code: ${Object.keys(COUNTRIES).join(', ')}`);
+    if (currency !== undefined && !/^[A-Z]{3}$/.test(currency)) throw new UserError('Write the currency as three letters, such as EUR');
+    fs.mkdirSync(this.root, { recursive: true }); writeJson(path.join(this.root, 'settings.json'), { ...this.settings(), shop: { country, currency: currency || COUNTRIES[country] } });
+  }
+  prices(id, rows, workspace) {
+    const f = this.file(id, 'prices.json'); if (!fs.existsSync(f)) return null;
+    let p; try { p = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return { errors: [`prices.json is not valid JSON: ${e.message}`], warnings: [] }; }
+    return shopOf(p, rows, workspace);
+  }
+  // What to look up, for whom.
+  wanted(id) {
+    const { model, errors } = this.model(id); if (!model) throw new UserError(errors[0]);
+    const w = this.workspace(id), by = Object.fromEntries(Object.entries(w.moves).map(([k, m]) => [k, m.by]));
+    return { ...this.shop(), file: this.file(id, 'prices.json'), items: cartOf(model, catalog, w.cart).rows.filter((r) => r.qty > 0).map(({ key, name, spec, use, qty }) => ({ key, name, spec, use, qty })), wire: wireList(routeWires(model, catalog, by)).map((r) => ({ name: r.name, metres: r.buy, pieces: r.pieces })) };
+  }
+  askPrices(id) { if (!this.shop().country) throw new UserError('Choose the country to deliver to first'); this.edit(id, (w) => { if (w.asked && ['sent', 'working'].includes(w.asked.status)) return false; w.asked = { status: 'sent', at: new Date().toISOString() }; }); }
+  cancelPrices(id) { this.edit(id, (w) => { if (!w.asked) return false; delete w.asked; }); }
+  pick(id, key, url) { this.edit(id, (w) => { if (url === null) delete w.picks[key]; else w.picks[key] = url; }); }
+  setPlan(id, plan) { this.edit(id, (w) => { w.plan = plan; }); }
+
   askUpload(id, program) { this.job(id, program); this.edit(id, (w) => { const u = w.uploads[program]; if (u && ['sent', 'working'].includes(u.status)) return false; w.uploads[program] = { status: 'sent', at: new Date().toISOString() }; }); }
   cancelUpload(id, program) { this.edit(id, (w) => { if (!Object.hasOwn(w.uploads, program)) return false; delete w.uploads[program]; }); }
   setUpload(id, program, status, more = {}) { this.edit(id, (w) => { w.uploads[program] = { status, at: new Date().toISOString(), ...more }; }); }
@@ -138,7 +164,8 @@ export class Store {
   }
   view(id) {
     const { model, errors, warnings } = this.model(id), workspace = this.workspace(id);
-    return { id, model, errors, warnings, workspace, cart: model ? cartOf(model, catalog, workspace.cart) : null, code: model ? this.code(id, model) : [] };
+    const cart = model ? cartOf(model, catalog, workspace.cart) : null;
+    return { id, model, errors, warnings, workspace, cart, shop: cart ? this.prices(id, cart.rows, workspace) : null, code: model ? this.code(id, model) : [] };
   }
 
   // The person's printer, shared by all projects. Kept in settings.json next to them.
@@ -178,9 +205,10 @@ export class Store {
   // Hand over everything that was sent. Each item is handed over once.
   claim(id) {
     const w0 = this.workspace(id);
-    if (![...w0.notes, ...Object.values(w0.moves), ...Object.values(w0.uploads)].some((x) => x.status === 'sent')) return null;
+    if (![...w0.notes, ...Object.values(w0.moves), ...Object.values(w0.uploads), w0.asked || {}].some((x) => x.status === 'sent')) return null;
     const { model } = this.model(id), parts = new Map((model ? model.parts : []).map((p) => [p.id, p]));
-    const out = { project: id, modelFile: this.file(id, 'model.json'), notes: [], moves: [], uploads: [] }, count = () => out.notes.length + out.moves.length + out.uploads.length;
+    const out = { project: id, modelFile: this.file(id, 'model.json'), notes: [], moves: [], uploads: [] }, count = () => out.notes.length + out.moves.length + out.uploads.length + (out.prices ? 1 : 0);
+    const list = w0.asked && w0.asked.status === 'sent' && model ? this.wanted(id) : null;
     this.edit(id, (w) => {
       for (const n of w.notes) if (n.status === 'sent') {
         n.status = 'working';
@@ -189,6 +217,7 @@ export class Store {
       }
       for (const [part, m] of Object.entries(w.moves)) if (m.status === 'sent') { m.status = 'working'; out.moves.push({ part, partName: (parts.get(part) || {}).name || null, by: m.by }); }
       for (const [program, u] of Object.entries(w.uploads)) if (u.status === 'sent') { u.status = 'working'; out.uploads.push({ program, run: `upload ${id} ${program}` }); }
+      if (list && w.asked && w.asked.status === 'sent') { w.asked.status = 'working'; out.prices = { ...list, run: `prices ${id}` }; }
       return count() || false;
     });
     return count() ? out : null;
