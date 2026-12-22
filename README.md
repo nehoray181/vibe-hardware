@@ -22,7 +22,7 @@ npx -y github:nehoray181/vibe-hardware serve
 
 Open http://localhost:4242. `init` adds three example projects to `hardware/` and a skill to `.claude/skills/`. Then tell your agent:
 
-> Build a ball launcher for my dog, under $170. Use Vibe Hardware.
+> Build a ball launcher for my dog, under $220. Use Vibe Hardware.
 
 An agent that does not read `.claude/skills/` can be pointed at [SKILL.md](skills/vibe-hardware/SKILL.md). It only needs to edit files and run commands.
 
@@ -46,17 +46,25 @@ Hide the covers and play the simulation. Here one ball rolls down the ramp and t
 
 ![Simulated shot with the covers hidden](docs/images/simulate.gif)
 
-### 4. Check the parts, cables and cost
+### 4. See every screw
+
+Open the exploded view and click a screw. You see how many you need, which key fits and what each one joins.
+
+![Exploded view with one kind of screw highlighted and a list of what it joins](docs/images/screws.png)
+
+### 5. Check the parts, cables and cost
+
+Your agent compares real stores for your country, with delivery and import tax. (The stores and prices in this picture are made up.)
 
 | Parts | Wiring | Cart |
 |---|---|---|
-| ![Parts catalog with 3D models and estimated prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with the budget and a message for a shopping agent](docs/images/cart.png) |
+| ![Parts catalog with 3D models and estimated prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with example stores compared, the budget and a message for a shopping agent](docs/images/cart.png) |
 
-### 5. Put the code on the board
+### 6. Put the code on the board
 
 ![Code tab with the launcher program and the upload steps](docs/images/code.png)
 
-### 6. Export and build
+### 7. Export and build
 
 Choose your printer. The app arranges the parts on its bed and gives you the files.
 

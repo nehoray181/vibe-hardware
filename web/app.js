@@ -262,7 +262,7 @@ async function projectsPage() {
   const grid = h('div', { class: 'cards' });
   view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Projects'), h('p', {}, 'Describe a device to your agent. It models it, selects parts, plans the wiring and prepares the shopping list.')), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: openFile }, 'Open project file'), h('button', { class: 'btn', onclick: newProject }, 'New project'))), grid,
     h('section', { class: 'saved', id: 'saved', hidden: true }),
-    h('section', { class: 'setup' }, h('h2', {}, 'Work with your agent'), h('p', { class: 'soft' }, 'Run init once in your project folder. It adds a skill your agent can read. Then say what you want:'), h('code', {}, 'Build a ball launcher for my dog, under $170. Use Vibe Hardware.'), h('p', { class: 'soft' }, 'The agent waits for your notes in the background. Press Send in the Build tab and it gets them.'))));
+    h('section', { class: 'setup' }, h('h2', {}, 'Work with your agent'), h('p', { class: 'soft' }, 'Run init once in your project folder. It adds a skill your agent can read. Then say what you want:'), h('code', {}, 'Build a ball launcher for my dog, under $220. Use Vibe Hardware.'), h('p', { class: 'soft' }, 'The agent waits for your notes in the background. Press Send in the Build tab and it gets them.'))));
   savedList();
   if (!S.projects.length) { grid.replaceWith(h('p', {}, 'No projects here yet. Ask your agent to start one.')); return; }
   await Promise.all(S.projects.map(async (p) => { try { const d = await api('GET', 'projects/' + p.id); if (d.model) loadScene(p.id, d.model); } catch { /* card still shows */ } }));

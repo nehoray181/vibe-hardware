@@ -2,7 +2,7 @@
   "version": 1,
   "title": "Dog ball launcher",
   "summary": "Holds five tennis balls and lets one through at a time. Throws on a button press, or by itself in auto mode, once the way is clear.",
-  "budget": 170,
+  "budget": 220,
   "simulate": {"label":"Simulate shot","rpm":3800,"maxRpm":6000,"motion":[{"part":"wheelL","ratio":-1},{"part":"wheelR","ratio":1},{"part":"motorL","ratio":-1},{"part":"motorR","ratio":1},{"part":"hubL","ratio":-1},{"part":"hubR","ratio":1},{"part":"rocker","turn":34,"start":1.1,"seconds":0.25},{"part":"servo","turn":34,"start":1.1,"seconds":0.25}],"throw":{"part":"ball","feed":[[-86.6,137.7,0],[-84.39,121.56,0],[-77.92,106.62,0],[-67.67,93.96,0],[-54.4,84.53,0],[-39.07,79.01,0],[-22.83,77.82,0],[-6.87,81.04,0],[7.64,88.43,0]],"from":[30,104,0],"direction":[0.8192,0.5736,0],"start":1.3,"feedSeconds":0.7,"wheelRadius":36,"grip":0.7,"mass":58,"radius":33,"drag":0.55}},
   "supplies": [
     {"name":"PETG filament, 1 kg","use":"Printed parts","price":18,"qty":2},
