@@ -101,8 +101,10 @@ export function screwProblems(model, catalog) {
     const [D, k] = z[headOf(s)] || [0, 0], sunk = ['countersunk', 'set'].includes(headOf(s)), held = s.holds.map((id) => parts.find((p) => p.id === id)).filter(Boolean), others = parts.filter((p) => !s.holds.includes(p.id));
     s.at.forEach((at) => {
       const who = `${screwName(s)} at ${at.map((v) => Math.round(v * 10) / 10).join(', ')}`, depth = (p, r, share) => { let n = 0; for (let y = .25; y < s.length; y += .5) if (ring(at, y, r).filter((q) => hit(p, q)).length >= share) n += .5; return n; };
+      // A slot is wide one way only, so it still has material on two opposite sides of the screw.
+      const slot = (p) => { for (let y = .25; y < s.length; y += .5) { const q = ring(at, y, z.d / 2 + .6).map((v) => hit(p, v)); if (q.some((v, k) => v && q[(k + 6) % 12])) return true; } return false; };
       held.forEach((p, i) => {
-        if (!depth(p, z.d / 2 + .6, 6)) { out.add(`${who} does not go through ${p.name}`); return; }
+        if (!depth(p, z.d / 2 + .6, 6) && !slot(p)) { out.add(`${who} does not go through ${p.name}`); return; }
         if (p.source !== 'printed' || s.wall || s.from) return;
         const last = i === held.length - 1 && s.nut === undefined, bite = depth(p, z.d / 2 - .06, 8);
         if (last && bite < z.d) out.add(`${who} holds only ${bite} mm of ${p.name}. Make it longer, or the hole narrower`);

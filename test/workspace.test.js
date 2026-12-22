@@ -174,6 +174,9 @@ test('screws are drawn where they go, counted, and compared with the holes', () 
   assert.match(said({}, 1.3), /bites into lid/); assert.match(said({}, 1.7, 1.7), /holds only 0 mm of case/);
   assert.match(said({ at: [[0, 12, 0]] }), /head of .* runs into lid/); assert.match(said({ holds: ['lid'] }), /also runs into case/);
   assert.match(said(null), /1 small hole in lid has no screw/);
+  // a slot lets the part slide, and a hole that is simply too wide is still reported
+  const slot = make({}); slot.parts[0].shapes[0].holes = [{ at: [0, 0], size: [3.4, 14], round: 1.6 }]; assert.deepEqual(screwProblems(slot, catalog), []);
+  assert.match(said({}, 3.2), /does not go through lid/);
   // every direction: the tip ends "length" away from the point under the head
   for (const into of [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 2, -2]]) {
     const [s] = screwScene(make({ into, at: [[5, 6, 7]] })), d = into.map((v) => v / Math.hypot(...into)), { V } = Bench.mesh(s.shapes, {}); let far = -Infinity, near = Infinity;
