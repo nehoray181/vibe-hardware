@@ -70,6 +70,12 @@ Choose your printer. The app arranges the parts on its bed and gives you the fil
 
 ![Export page with nine prints arranged for a Bambu Lab A1](docs/images/export.png)
 
+### 8. Put it together
+
+The Guide tab shows the assembly step by step, with the screws each step needs. Print it, or save it as a PDF.
+
+![Three pages of the printable assembly guide for the launcher](docs/images/guide.png)
+
 ## How notes reach the agent
 
 1. The agent runs `vibe-hardware wait` in the background.
@@ -91,6 +97,10 @@ The Export tab gives you everything you need outside the app. No agent is involv
 - **Download everything** puts all of it in one zip.
 
 The number of prints comes from a fast packing method, so your slicer may fit a little more. Always check a plate in the slicer before you print.
+
+## Assembly guide
+
+The Guide tab makes printable A4 sheets from the 3D model: a cover, tools and warnings, all parts and screws with their amounts, one drawing per step and a wire list to tick off. Your agent writes the steps in `model.json`. A project without steps gets an automatic order, which is only a starting point.
 
 ## Code
 

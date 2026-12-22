@@ -75,5 +75,19 @@
   ],
   "code": [
     {"id": "waterer", "name": "Waterer", "board": "nano", "about": "Gives a short dose of water when the soil is dry, then waits. Stops after four doses that do not help.", "before": ["Unplug the 12 V adapter. The USB cable powers the board during the upload."], "after": ["Open the Serial Monitor at 9600. Note the number in dry soil and in wet soil, and set DRY_ABOVE between them.", "Unplug USB, put the hose in a cup and connect the adapter for a first test."]}
-  ]
+  ],
+  "guide": {
+    "tools": ["Small screwdriver", "Scissors, for the tube", "Soldering iron, wire stripper and heat shrink"],
+    "before": ["Keep the 12 V adapter unplugged until every step is done.", "Water and electronics are close together. Fill the tank only after you checked for leaks over a sink.", "This model has no screws yet. Ask your agent to add them before you build."],
+    "steps": [
+      {"title": "Put the tank on the tray", "add": ["tray", "tank"], "from": {"tray": [0, 0, 0], "tank": [0, 110, 0]}},
+      {"title": "Fit the pump to the lid", "add": ["lid", "pump"], "from": {"lid": [0, 60, 0], "pump": [0, 130, 0]}},
+      {"title": "Fit the electronics", "add": ["nano", "driver", "jack"], "from": [0, 70, 0]},
+      {"title": "Add the pot with the plant", "add": ["pot", "plant"], "from": [0, 120, 0]},
+      {"title": "Connect the tube", "text": "One end goes down into the tank, the other to the soil.", "add": ["tube"], "from": [0, 60, 0]},
+      {"title": "Push in the soil sensor", "text": "Only the lower part goes into the soil. The electronics on top must stay dry.", "add": ["soil"], "from": [0, 80, 0]},
+      {"title": "Connect the wires", "text": "Follow the wire list on the last page.", "wires": true},
+      {"title": "Fill the tank and close the cap", "text": "Plug the adapter in last.", "add": ["cap"], "from": [0, 60, 0]}
+    ]
+  }
 }

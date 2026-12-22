@@ -33,6 +33,7 @@ export function inside(s, p, tol = 0) {
   for (let k = 0; k < 3; k++) if (p[k] < s.lo[k] - tol || p[k] > s.hi[k] + tol) return false;
   const m = s.shape, d = sub(p, s.at), [x, y, z] = s.axes.map((a) => dot(d, a));
   if (m.shape === 'sphere') return Math.hypot(x, y, z) <= m.radius + tol;
+  if (m.shape === 'tube') { const q = [x, y, z], line = Bench.curve(m.path); return line.slice(1).some((b, i) => { const a = line[i], u = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(q, a), u) / (dot(u, u) || 1))); return Math.hypot(...sub(q, add(a, mul(u, t)))) <= m.radius + tol; }); }
   const h = (m.shape === 'box' ? m.size[1] : m.height) / 2; if (Math.abs(y) > h + tol) return false;
   if (s.flat) {
     const q = [x, z], within = (o, t) => contains(o, q) ? t >= 0 || toEdge(o, q) >= -t : t > 0 && toEdge(o, q) <= t;

@@ -47,6 +47,7 @@ Give every part that moves on its own (each wheel, each motor, a gate) its own e
 - `{ "shape": "box", "size": [x, y, z] }`. `"round": 3` rounds the four upright edges.
 - `{ "shape": "cylinder", "radius": 10, "height": 40, "axis": "x" }`. `axis` is `y` unless set. Use `radiusBottom` and `radiusTop` for a cone or funnel. `"wall": 3` makes it a real tube, ring or funnel with that wall thickness.
 - `{ "shape": "sphere", "radius": 33 }`
+- `{ "shape": "tube", "radius": 2, "path": [[0, 0, 0], [0, 60, 20], [80, 90, 20]] }`. A solid round line, such as a hose, filament or a ready-made cable, that bends smoothly through every point. List electrical wires you connect yourself under `wiring` instead, so they are measured.
 - `{ "shape": "plate", "height": 4, "outline": [[0, 0], [80, 0], [80, 40], [0, 60]] }`. Any flat outline of `[x, z]` points, `height` thick along `y`. To draw it as seen from the side, use `"rotate": [-90, 0, 0]`: the second number of each point then goes up.
 
 A box, a plate and a plain cylinder can have `"holes": [{ "at": [0, 0], "radius": 1.7 }, { "at": [20, 0], "size": [12, 6], "round": 2 }]`. They go all the way through along the shape's own `y` (for a cylinder, along its `axis`), measured from its center, and must stay inside the shape. Another shape that covers a hole fills it again. Use radius 1.7 for an M3 screw to pass and 1.3 for it to bite.
@@ -57,6 +58,31 @@ Any shape can also have:
 - `repeat`: `{ "count": 4, "step": [20, 0, 0] }` for a row, `{ "count": 6, "turn": [0, 60, 0] }` for a ring around the part's origin, or a list of two rules for a grid
 
 Model what matters for the build at true size: wall thickness, holes, mounts, clearances, shafts. Look up the size of a real part on a page you open, and do not guess it. Make parts touch what holds them; nothing should float or pass through something else. Two faces in exactly the same plane flicker, so offset one by 0.1 mm.
+
+## Guide
+
+The Guide tab shows printable assembly sheets: tools, parts, one drawing per step, and the wire list. Without `guide` it works out an order by itself, which knows nothing about access or safety, so write the steps:
+
+```json
+"guide": {
+  "tools": ["Hex key 2.5 mm"],
+  "before": ["Keep the battery disconnected until every step is done."],
+  "steps": [
+    { "title": "Screw the motor to the plate", "add": ["plate", "motor"], "from": { "plate": [0, 0, 0], "motor": [0, 0, -60] }, "view": [145, 20] },
+    { "title": "Put the wheel on its hub", "apart": true, "add": ["hub", "wheel"] },
+    { "title": "Slide the wheel onto the shaft", "text": "Leave a gap to the plate.", "join": ["hub", "wheel"], "from": [0, 0, 90] },
+    { "title": "Connect the wires", "wires": true }
+  ]
+}
+```
+
+- `add`: the parts that go on in this step. Every part belongs in one step.
+- `from`: how far away in mm the new parts are drawn, `[x, y, z]` or one for each part. The arrow points from there to their place. Leave it out for a sensible guess, or use `[0, 0, 0]` for no arrow.
+- `view`: `[turn, tilt]` in degrees. `[35, 25]` unless set; a turn of 145 to 215 looks at the back.
+- `apart`: parts put together on the table. A later step brings them in with `join`.
+- `take`: parts that come off, for something that must be taken apart first. `show`: draw only these parts besides the new ones. `try`: a fitting test, after which the parts come off again; a part that is only a test piece needs no other step. `wires`: draw all wires.
+
+Screws appear by themselves in the first step where all parts they hold are there. Look at every drawing in the tab: the new part and its screws must be visible, a person must be able to reach each screw at that moment, and nothing may be locked in before its turn. Put the battery last.
 
 ## Screws
 

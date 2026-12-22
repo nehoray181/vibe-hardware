@@ -97,5 +97,18 @@
     {"from":"buck.OUT-","to":"pi.GND","kind":"ground","wire":"18 AWG black"},
     {"from":"pi.GND","to":"driverL.GND","kind":"ground","wire":"24 AWG black"},
     {"from":"pi.GND","to":"driverR.GND","kind":"ground","wire":"24 AWG black"}
-  ]
+  ],
+  "guide": {
+    "tools": ["Small Phillips screwdriver", "Soldering iron, wire stripper and heat shrink", "Multimeter, to set the converter to 5.1 V"],
+    "before": ["Keep the battery disconnected until every step is done. A shorted lithium battery can burn.", "This model has no screws yet. Ask your agent to add them before you build.", "Lift the wheels off the table for the first test."],
+    "steps": [
+      {"title": "Put the motors in the chassis", "text": "The shafts point outwards.", "add": ["body", "motorFL", "motorRL", "motorFR", "motorRR"], "from": {"body": [0, 70, 0], "motorFL": [0, 0, 0], "motorRL": [0, 0, 0], "motorFR": [0, 0, 0], "motorRR": [0, 0, 0]}, "view": [35, 8]},
+      {"title": "Push on the wheels", "text": "Line up the flat side of each shaft.", "add": ["wheelFL", "wheelRL", "wheelFR", "wheelRR"], "from": {"wheelFL": [0, 0, -70], "wheelRL": [0, 0, -70], "wheelFR": [0, 0, 70], "wheelRR": [0, 0, 70]}},
+      {"title": "Fit the motor drivers and the converter", "add": ["driverL", "driverR", "buck"], "from": [0, 70, 0], "view": [35, 32]},
+      {"title": "Fit the Raspberry Pi", "add": ["pi"], "from": [0, 70, 0], "view": [35, 32]},
+      {"title": "Fit the mast and the camera", "add": ["mast", "camera"], "from": {"mast": [0, 80, 0], "camera": [70, 80, 0]}},
+      {"title": "Connect the wires", "text": "Follow the wire list on the last page. Leave the battery out.", "view": [35, 32], "wires": true},
+      {"title": "Put in the battery", "text": "Connect it last, with the wheels off the table.", "add": ["battery"], "from": [0, 80, 0], "view": [-35, 30]}
+    ]
+  }
 }

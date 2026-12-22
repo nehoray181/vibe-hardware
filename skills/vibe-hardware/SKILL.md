@@ -25,7 +25,8 @@ Every command below starts with `npx -y github:nehoray181/vibe-hardware`, writte
 6. Run `VH check <id>` after every edit. Fix all errors. Fix or explain every warning. It covers voltages, estimated current, and whether each screw fits its holes. Check torque, pin limits and stall current against the datasheets yourself.
 7. Run `VH wires <id>` for cable lengths and how much wire to buy. Tell the user the metres per gauge. If they move parts, run it again.
 8. For something that spins, drives or throws, add `simulate` and run `VH simulate <id>`. Tell the user the result and what it assumes. It is a calculation, not a test.
-9. Run `VH print <id>`. It shows how many prints the build takes on the user's printer, what is on each, and which pieces are too big or fall apart into several. A part listed as "1 of 3" has shapes that do not touch: join them, unless that is what you want. The user exports the files alone, in the Export tab; do not write STL files yourself.
+9. When the design is settled, write `guide` ([format](model-format.md#guide)): the tools, warnings and steps of the printable assembly guide in the Guide tab. Change it whenever parts or screws change.
+10. Run `VH print <id>`. It shows how many prints the build takes on the user's printer, what is on each, and which pieces are too big or fall apart into several. A part listed as "1 of 3" has shapes that do not touch: join them, unless that is what you want. The user exports the files alone, in the Export tab; do not write STL files yourself.
 
 A printed part must be ready to use when it leaves the printer. Give every motor, board and joint a real seat: holes for its screws and shaft, a pocket or a bracket. Follow each moving object through the whole machine and check that something holds and guides it at every step. Leave 0.3 to 0.5 mm around parts that slide in. Prefer flat pieces that print without supports.
 

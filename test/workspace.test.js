@@ -10,8 +10,9 @@ import { checkModel, cartOf } from '../src/model.js';
 import { createServer } from '../src/server.js';
 import { Bench } from '../web/bench3d.js';
 import { routeWires, wireList } from '../web/wires.js';
-import { plan, filament } from '../web/print.js';
+import { plan, filament, shells, inside } from '../web/print.js';
 import { screwList, screwScene, screwProblems } from '../web/screws.js';
+import { guideSteps, stepDrawing } from '../web/guide.js';
 import { exportFile } from '../src/export.js';
 import { checkPrices, basketOf } from '../src/prices.js';
 import { upload } from '../src/code.js';
@@ -23,7 +24,7 @@ let root, store, server, base;
 before(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'vh-'));
   fs.cpSync(path.join(PKG, 'examples'), root, { recursive: true });
-  store = new Store(root); server = createServer(store);
+  store = new Store(root); server = createServer(store); server.keepAliveTimeout = 120000; // long calculations between calls must not hit a closed connection
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => { await server.stop(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -340,4 +341,25 @@ test('a price check reaches the agent with the country, and its file reaches the
   assert.equal((await call('PUT', url + 'picks', { key: 'pump', url: 'https://s.example/40' }))[1].shop.basket.total, 50);
   const csv = exportFile(store.view(id), store.printer(), 'shopping-list.csv').body; assert.match(csv, /https:\/\/s\.example\/40/); assert.match(csv, /"?Delivery, Shop"?/); assert.match(csv, /Rough estimate/);
   fs.writeFileSync(got.prices.file, '{'); const v = store.view(id); assert.ok(v.model); assert.match(v.shop.errors[0], /not valid JSON/); assert.equal(run().status, 1); fs.rmSync(got.prices.file);
+});
+
+test('a tube is a closed line through its points', () => {
+  const path = [[0, 0, 0], [0, 40, 10], [60, 60, 10], [60, 0, 0]], shape = { shape: 'tube', radius: 2, path }, [s] = shells([shape]);
+  const long = Bench.curve(path).reduce((n, p, i, a) => i ? n + Math.hypot(...p.map((v, k) => v - a[i - 1][k])) : 0, 0), v = closed(s.tris, 'tube');
+  assert.ok(Math.abs(v - Math.PI * 4 * long) < v * .06, `${v} for ${long} mm`); for (const p of path) assert.ok(Bench.curve(path).some((q) => Math.hypot(...q.map((x, k) => x - p[k])) < 1e-6));
+  assert.ok(inside(s, [0, 40, 10]) && !inside(s, [30, 0, 0]));
+  const model = (more) => ({ version: 1, title: 'T', parts: [{ id: 'hose', name: 'Hose', source: 'owned', shapes: [{ ...shape, ...more }] }] });
+  assert.deepEqual(checkModel(model({}), catalog).errors, []); for (const bad of [{ path: [[0, 0, 0]] }, { path: [[0, 0, 0], [0, 0, 0]] }, { radius: 0 }, { holes: [{ at: [0, 0], radius: 1 }] }]) assert.ok(checkModel(model(bad), catalog).errors.length, JSON.stringify(bad));
+});
+test('the guide puts every part and screw on once, in an order that works', () => {
+  const shapesOf = (p) => p.shapes || catalog.get(p.catalog).shapes, read = (id) => JSON.parse(fs.readFileSync(path.join(PKG, 'examples', id, 'model.json')));
+  for (const id of ['ball-launcher', 'camera-rover', 'plant-waterer']) for (const written of [true, false]) {
+    const m = read(id); assert.ok(m.guide, id); if (!written) delete m.guide; const g = guideSteps(m, shapesOf), on = new Set();
+    assert.equal(g.written, written); assert.deepEqual(g.loose, [], `${id}: screws that no step puts in`); const used = g.steps.flatMap((s) => s.screws); assert.equal(new Set(used).size, used.length);
+    for (const s of g.steps) { s.done = []; for (const p of s.fresh) on.add(p); for (const i of s.screws) assert.ok(m.screws[i].holds.every((p) => on.has(p)), `${id}: screw ${i} before its part`); assert.ok(stepDrawing(m, s, shapesOf).items.length || s.wires, s.title); }
+    assert.equal(on.size, m.parts.length, id);
+  }
+  const m = read('ball-launcher'), bad = (steps) => checkModel({ ...m, guide: { steps } }, catalog);
+  assert.match(bad([{ title: 'x', add: ['nothing'] }]).errors.join(), /must list ids/); assert.match(bad([{ title: 'x', add: ['base'] }, { title: 'y', add: ['base'] }]).errors.join(), /added twice/);
+  assert.match(bad([{ title: 'x', apart: true, add: ['base'] }]).errors.join(), /no later step/); assert.match(bad([{ title: 'x', join: ['base'] }]).errors.join(), /earlier step/); assert.match(bad([{ title: 'x', add: ['base'] }]).warnings.join(), /no step adds/);
 });

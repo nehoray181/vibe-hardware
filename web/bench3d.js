@@ -50,6 +50,7 @@ export const Bench = (() => {
     if (flat) prismMesh(flat, m, tri, quad, line);
     else if (m.shape === 'box') boxMesh(cm(m.size), (m.round || 0) / 10, quad, tri, line);
     else if (m.shape === 'sphere') ballMesh(m.radius / 10, quad, fine);
+    else if (m.shape === 'tube') tubeMesh(curve(m.path).map(cm), m.radius / 10, quad, tri, m.radius < 1.5 ? 8 : fine ? 24 : 12);
     else cylMesh((m.radiusBottom ?? m.radius) / 10, (m.radiusTop ?? m.radius) / 10, m.height / 10, (m.wall || 0) / 10, m.open, quad, tri, line, fine);
   }
   const around = (mm, fine) => fine ? Math.max(24, Math.min(144, Math.ceil(Math.PI / Math.acos(1 - Math.min(.9, .04 / mm)) / 4) * 4)) : mm < 1.2 ? 8 : mm < 4 ? 16 : mm < 15 ? 28 : 48;
@@ -112,7 +113,30 @@ export const Bench = (() => {
     const R = fine ? 32 : q < .4 ? 8 : 20, S = R * 2, pt = (i, j) => { const a = i / R * Math.PI, b = j / S * 2 * Math.PI; return [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; };
     for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const n = [pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)]; quad(...n.map((v) => mul(v, q)), ...n); }
   }
-  const smallest = (m) => m.shape === 'plate' ? m.height * 2 : m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
+  // A smooth line through every point of a tube's path (centripetal Catmull-Rom, so it does not loop between uneven points).
+  function curve(p) {
+    if (p.length < 3) return p;
+    const q = [sub(mul(p[0], 2), p[1]), ...p, sub(mul(p[p.length - 1], 2), p[p.length - 2])], out = [p[0]], mix = (a, b, s, e, t) => add(mul(a, (e - t) / (e - s)), mul(b, (t - s) / (e - s)));
+    for (let i = 1; i < q.length - 2; i++) {
+      const [a, b, c, d] = q.slice(i - 1, i + 3), gap = (u, v) => Math.sqrt(Math.hypot(...sub(u, v))), s = gap(a, b), e = s + gap(b, c), f = e + gap(c, d), n = Math.max(2, Math.min(12, Math.ceil(Math.hypot(...sub(b, c)) / 6)));
+      for (let k = 1; k <= n; k++) {
+        const t = s + (e - s) * k / n, x = mix(a, b, 0, s, t), y = mix(b, c, s, e, t), z = mix(c, d, e, f, t);
+        out.push(k === n ? c : mix(mix(x, y, 0, e, t), mix(y, z, s, f, t), s, e, t));
+      }
+    }
+    return out;
+  }
+  function tubeMesh(p, r, quad, tri, k) {
+    const way = p.map((_, i) => norm(sub(p[Math.min(p.length - 1, i + 1)], p[Math.max(0, i - 1)])));
+    let side = norm(cross(way[0], Math.abs(way[0][1]) > .9 ? [1, 0, 0] : [0, 1, 0]));
+    const ring = p.map((c, i) => { side = norm(sub(side, mul(way[i], dot(side, way[i])))); const up = cross(way[i], side); return Array.from({ length: k }, (_, j) => { const a = j / k * 2 * Math.PI, n = add(mul(side, Math.cos(a)), mul(up, Math.sin(a))); return [add(c, mul(n, r)), n]; }); }); // each ring follows the last, so the tube does not twist
+    ring.forEach((a, i) => a.forEach((v, j) => {
+      const w = a[(j + 1) % k];
+      if (i < ring.length - 1) { const [x, y] = [ring[i + 1][(j + 1) % k], ring[i + 1][j]]; quad(v[0], w[0], x[0], y[0], v[1], w[1], x[1], y[1]); }
+      if (!i || i === ring.length - 1) { const n = mul(way[i], i ? 1 : -1); tri(p[i], v[0], w[0], n, n, n); }
+    }));
+  }
+  const smallest = (m) => m.shape === 'plate' ? m.height * 2 : m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' || m.shape === 'tube' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
   function buildMesh(shapes, group) {
     const V = [], L = []; for (const s of shapes) for (const c of copies(s, group)) copyMesh(s, c, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
     return { V: new Float32Array(V), L: new Float32Array(L) };
@@ -128,7 +152,7 @@ export const Bench = (() => {
   }
 
   // ---- GPU
-  let gl, glc, main, depth, shadowBuf, dead = false;
+  let gl, glc, main, depth, shadowBuf, shadowMap, dead = false;
   const SH = 2048, LIGHT = norm([-.45, 1, .55]);
   const VS = `#version 300 es
   in vec3 p,n,c; in vec2 f; uniform mat4 M,T,S; uniform vec3 eye; uniform float bias; out vec3 vn,vc,ve; out vec2 vf; out vec4 vs;
@@ -169,7 +193,7 @@ export const Bench = (() => {
     gl = glc.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
     if (!gl) { dead = true; return; }
     main = program(VS, FS, ['M', 'T', 'S', 'eye', 'bias', 'tint', 'mode', 'map', 'sun']); depth = program(DVS, DFS, ['T', 'S']);
-    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    const tex = shadowMap = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SH, SH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     shadowBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0); gl.drawBuffers([gl.NONE]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -364,7 +388,65 @@ export const Bench = (() => {
     v.size = (id) => { const b = built(v.model).parts.find((k) => k.id === id).box; return sub(b.hi, b.lo).map((n) => Math.round(n * 10)); };
     v.draw(); return v;
   }
+  // ---- line drawings for the assembly guide: black lines on white, seen without perspective
+  // First every pixel's direction, part and depth are written down; then a line goes wherever they jump.
+  const IFS = `#version 300 es
+  precision highp float; in vec3 vn,vc,ve; uniform vec4 tint; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
+  void main(){ vec3 n=normalize(vn); if(!gl_FrontFacing&&dot(n,ve)<0.) n=-n; float z=gl_FragCoord.z*255.; a=vec4(n*.5+.5,tint.x); b=vec4(floor(z)/255.,fract(z),tint.y,sqrt(dot(vc,vec3(.21,.72,.07)))); }`;
+  const LVS = `#version 300 es
+  in vec3 p; void main(){ gl_Position=vec4(p,1.); }`;
+  const LFS = `#version 300 es
+  precision highp float; uniform sampler2D A,B; uniform vec3 sun; uniform float jump; out vec4 o;
+  void main(){ ivec2 q=ivec2(gl_FragCoord.xy), top=textureSize(A,0)-1; vec4 a=texelFetch(A,q,0), b=texelFetch(B,q,0); float z=b.x+b.y/255., line=0., near=z, fresh=b.z; bool some=a.w>0.; vec3 n=a.xyz*2.-1.;
+    for(int w=1;w<=2;w++) for(int i=0;i<2;i++){ ivec2 d=i==0?ivec2(w,0):ivec2(0,w); float s=0.; bool same=true;
+      for(int k=-1;k<=1;k+=2){ ivec2 r=clamp(q+d*k,ivec2(0),top); vec4 c=texelFetch(A,r,0), e=texelFetch(B,r,0); float y=e.x+e.y/255.; s+=y; float hit=0.;
+        if(abs(c.w-a.w)>.001){ hit=1.; same=false; } else if(some&&dot(normalize(c.xyz*2.-1.),normalize(n))<.8) hit=1.;
+        if(hit>0.){ if(c.w>0.&&(y<near||!some)){ near=y; fresh=e.z; } if(w==1||fresh>.5) line=1.; } }
+      if(some&&same&&abs(s-2.*z)>jump*float(w)&&(w==1||fresh>.5)) line=1.; }
+    if(line>0.){ o=vec4(vec3(fresh>.5?.05:.5),1.); return; }
+    if(!some){ o=vec4(0.); return; }
+    float l=max(dot(normalize(n),sun),0.); o=vec4(vec3(mix(b.z>.5?.72:.9,1.,smoothstep(0.,.8,b.w))*mix(b.z>.5?.86:.96,1.,smoothstep(0.,.75,l))),1.); }`;
+  let ink = null; const inked = new Map();
+  // A row of equal rings, such as a winding, becomes one cylinder, or its grooves would turn the drawing black.
+  const plain = (m) => { const u = m.repeat; if (m.shape !== 'cylinder' || !u || Array.isArray(u) || !u.step || u.count < 12) return m; const l = Math.hypot(...u.step), k = (u.count - 1) / 2, { repeat, ...one } = m; return { ...one, radiusBottom: undefined, radiusTop: undefined, radius: Math.max(m.radius || 0, m.radiusBottom || 0, m.radiusTop || 0), height: l * u.count, open: false, at: add(m.at || ZERO, mul(u.step, k)) }; };
+  // items: [{key, shapes, at, rotate, off (mm), fresh}]; arrows and dashes: [[from, to]] in mm. The finished drawing stays in the canvas.
+  function sketch(cv, items, { yaw = 35, pitch = 25, arrows = [], dashes = [], width = 1200, height = 800 } = {}) {
+    boot(); if (dead) return false;
+    if (!ink) { ink = { draw: program(VS, IFS, ['M', 'T', 'S', 'eye', 'bias', 'tint']), line: program(LVS, LFS, ['A', 'B', 'sun', 'jump']), buf: gl.createFramebuffer(), tex: [gl.createTexture(), gl.createTexture()], z: gl.createRenderbuffer(), full: flat([[-1, -1, 0], [3, -1, 0], [-1, 3, 0]]), w: 0, h: 0 }; }
+    const list = items.map((p) => { const key = JSON.stringify([p.key, p.at, p.rotate, p.shapes]); let m = inked.get(key); if (!m) { const V = buildMesh(p.shapes.map(plain), p).V; m = { V, box: bounds([V]) }; inked.set(key, m); } return { ...m, off: cm(p.off), fresh: p.fresh }; });
+    const cy = Math.cos(yaw * D), sy = Math.sin(yaw * D), cp = Math.cos(pitch * D), sp = Math.sin(pitch * D), back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy], up = cross(back, right);
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], see = (p) => [right, up, back].forEach((a, k) => { const v = dot(a, p); if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; });
+    for (const m of list) for (let i = 0; i < m.V.length; i += STRIDE) see([m.V[i] + m.off[0], m.V[i + 1] + m.off[1], m.V[i + 2] + m.off[2]]);
+    for (const l of [...arrows, ...dashes]) for (const p of l) see(cm(p));
+    const k = Math.min(width * .92 / (hi[0] - lo[0]), height * .92 / (hi[1] - lo[1])), mid = mul(add(lo, hi), .5), X = 2 * k / width, Y = 2 * k / height, deep = (hi[2] - lo[2]) * 1.02 || 1, Z = -2 / deep;
+    const M = new Float32Array([right[0] * X, up[0] * Y, back[0] * Z, 0, right[1] * X, up[1] * Y, back[1] * Z, 0, right[2] * X, up[2] * Y, back[2] * Z, 0, -mid[0] * X, -mid[1] * Y, -mid[2] * Z, 1]);
+    const W = width * 2, H = height * 2; // twice the size, for smooth lines
+    if (ink.w !== W || ink.h !== H) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ink.buf);
+      ink.tex.forEach((t, i) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0); });
+      gl.bindRenderbuffer(gl.RENDERBUFFER, ink.z); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, ink.z); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); ink.w = W; ink.h = H;
+    }
+    if (glc.width < W || glc.height < H) { glc.width = Math.max(glc.width, W); glc.height = Math.max(glc.height, H); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ink.buf); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.depthMask(true);
+    const U = ink.draw; gl.useProgram(U.prog); gl.uniformMatrix4fv(U.M, false, M); gl.uniform1f(U.bias, 0); gl.uniform3f(U.eye, ...mul(back, 1e5));
+    list.forEach((m, i) => { gl.uniformMatrix4fv(U.T, false, shift(m.off)); gl.uniform4f(U.tint, (i % 254 + 1) / 255, m.fresh ? 1 : 0, 0, 0); put(m.V, gl.TRIANGLES); });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const E = ink.line; gl.useProgram(E.prog); ink.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.uniform1i(E.A, 0); gl.uniform1i(E.B, 1); gl.uniform3f(E.sun, ...norm(add(mul(back, .5), add(mul(up, .8), mul(right, -.35))))); gl.uniform1f(E.jump, (.08 + 1.5 / k) / deep);
+    put(ink.full, gl.TRIANGLES); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowMap);
+    cv.width = width; cv.height = height; const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(glc, 0, glc.height - H, W, H, 0, 0, width, height);
+    const spot = (p) => { const q = cm(p); return [width / 2 + (dot(right, q) - mid[0]) * k, height / 2 - (dot(up, q) - mid[1]) * k]; };
+    g.strokeStyle = '#111'; g.fillStyle = '#fff'; g.lineJoin = 'round'; g.lineWidth = 2; g.setLineDash([9, 7]);
+    for (const [a, b] of dashes) { g.beginPath(); g.moveTo(...spot(a)); g.lineTo(...spot(b)); g.stroke(); }
+    g.setLineDash([]); g.lineWidth = 3;
+    for (const [a, b] of arrows) {
+      const p = spot(a), q = spot(b), l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l < 24) continue; // pointing at the reader
+      const u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], s = Math.min(1, l / 70), at = (f, r) => [p[0] + u[0] * f - u[1] * r, p[1] + u[1] * f + u[0] * r], head = 30 * s;
+      g.beginPath(); [[0, 9], [l - head, 9], [l - head, 23], [l, 0], [l - head, -23], [l - head, -9], [0, -9]].forEach(([f, r], i) => g[i ? 'lineTo' : 'moveTo'](...at(f, r * s))); g.closePath(); g.fill(); g.stroke();
+    }
+    return true;
+  }
+  const sketched = () => { for (const m of inked.values()) drop(m.V); inked.clear(); };
   // overall size of a list of shapes in mm, used by tests
   const measure = (shapes, group = {}) => { const b = bounds([buildMesh(shapes, group).V]); return { lo: mul(b.lo, 10), hi: mul(b.hi, 10), size: mul(sub(b.hi, b.lo), 10) }; };
-  return { view, load, measure, mesh: buildMesh, solids, profile, hex, rotate: rot, STRIDE, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
+  return { view, load, sketch, sketched, measure, mesh: buildMesh, solids, profile, curve, hex, rotate: rot, STRIDE, has: (id) => cache.has(id), size: (id) => cache.get(id).size };
 })();

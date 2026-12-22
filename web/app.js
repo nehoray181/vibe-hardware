@@ -3,6 +3,7 @@ import { results, pose, launchAt, duration, flightPoint, powerBudget } from '/si
 import { routeWires, wireList } from '/wires.js';
 import { screwScene, screwList, screwText } from '/screws.js';
 import { plan, filament } from '/print.js';
+import { guidePage, leaveGuide } from '/guide.js';
 import { menuBar } from '/menu.js';
 import { saves, save, forget, pack } from '/saved.js';
 
@@ -26,7 +27,7 @@ const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
 const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, shop: { country: '', currency: '' }, countries: [], computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, screws: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null, host: null };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, screws: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null, host: null, big: false };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -70,7 +71,7 @@ function thumb(scene, label, opts = {}) {
 // ---- frame
 function top() {
   const id = S.id || (S.projects[0] || {}).id;
-  $('nav').replaceChildren(...[['projects', 'Projects'], ['build', 'Build', 1], ['parts', 'Parts', 1], ['wiring', 'Wiring', 1], ['cart', 'Cart', 1], ['code', 'Code', 1], ['export', 'Export', 1]].filter((t) => !t[2] || id)
+  $('nav').replaceChildren(...[['projects', 'Projects'], ['build', 'Build', 1], ['parts', 'Parts', 1], ['wiring', 'Wiring', 1], ['cart', 'Cart', 1], ['code', 'Code', 1], ['guide', 'Guide', 1], ['export', 'Export', 1]].filter((t) => !t[2] || id)
     .map(([p, name, own]) => h('a', { href: own ? `#/${p}/${id}` : `#/${p}`, 'aria-current': S.page === p ? 'page' : null }, name)));
   agentBar();
 }
@@ -308,7 +309,7 @@ const MENUS = [
     { name: 'New project…', run: newProject }, { name: 'Open project file…', key: 'o', run: openFile },
     { name: 'Open saved version…', run: async () => { if (S.page !== 'projects') { location.hash = '#/projects'; await new Promise((r) => setTimeout(r, 300)); } const b = $('saved'); if (b && !b.hidden) b.scrollIntoView({ block: 'center' }); else say('Nothing is saved in this browser yet.'); } }, null,
     { name: 'Save in this browser', key: 's', off: !opened(), run: saveHere }, { name: 'Make a copy', off: !opened(), run: () => addProject({ project: pack(S.data) }) }, { name: 'Download project file', off: !opened(), run: () => saveFile(pack(S.data), S.id) }, null,
-    { name: 'Export for printing and shopping', off: !opened(), run: () => { location.hash = '#/export/' + S.id; } }, { name: 'Save picture', off: !in3d(), run: photo }] },
+    { name: 'Export for printing and shopping', off: !opened(), run: () => { location.hash = '#/export/' + S.id; } }, { name: 'Assembly guide', off: !opened(), run: () => { location.hash = '#/guide/' + S.id; } }, { name: 'Save picture', off: !in3d(), run: photo }] },
   { name: 'Edit', items: () => { const id = onBuild() && ui.sel && partOf(ui.sel) ? ui.sel : null, name = id ? partOf(id).name : 'part'; return [
     { name: 'Undo move', key: 'z', off: !onBuild() || !ui.undo.length, run: undo }, { name: 'Redo move', key: 'shift+z', off: !onBuild() || !ui.redo.length, run: redo }, null,
     { name: `Put ${name} back`, off: !id || !moves()[id], run: () => setMove(id, [0, 0, 0]) }, { name: id && ui.hidden.has(id) ? `Show ${name}` : `Hide ${name}`, off: !id, run: () => hide(id) },
@@ -509,8 +510,21 @@ function exportPage() {
   view.scrollTop = old; if (focus && $(focus)) $(focus).focus({ preventScroll: true });
 }
 
+// ---- Guide. Sheets that show the assembly step by step, on screen and on paper.
+let guided = { key: '', ready: null };
+function guideTab() {
+  const m = S.data.model, moved = Object.fromEntries(Object.entries(S.data.workspace.moves).map(([k, v]) => [k, v.by])), key = JSON.stringify([S.id, m.parts, m.screws, m.guide, m.wiring, m.title, m.summary, moved, ui.big]);
+  if (key === guided.key) return; const old = guided.key ? view.scrollTop : 0, sheets = h('div', { class: 'papers' });
+  const wire = (e) => { const i = e.indexOf('.'); return `${partOf(e.slice(0, i)).name}, ${e.slice(i + 1)}`; }, wires = routes().slice().sort((a, b) => a.i - b.i).map((r) => { const w = m.wiring[r.i]; return { from: wire(w.from), to: wire(w.to), wire: w.wire || w.kind, length: cm(r.length), shape: { shape: 'tube', radius: Math.max(1, r.radius || 1), path: r.points.filter((p, i, a) => !i || Math.hypot(...p.map((v, k) => v - a[i - 1][k])) > .5), color: w.kind === 'ground' ? '#333333' : '#bbbbbb' } }; }).filter((w) => w.shape.path.length > 1);
+  const print = h('button', { class: 'btn main', id: 'print', disabled: true, onclick: () => window.print() }, 'Preparing…'), note = h('p', { class: 'soft' });
+  view.replaceChildren(h('div', { class: 'guide' }, h('div', { class: 'head tools-bar' }, h('div', {}, h('h1', {}, 'Assembly guide'), note), h('div', { class: 'acts' }, h('label', { class: 'tick' }, h('input', { id: 'big', type: 'checkbox', checked: ui.big, onchange: (e) => { ui.big = e.target.checked; guideTab(); } }), 'One step per page'), print)), sheets));
+  const g = guidePage(sheets, { h, model: m, shapesOf, moved, wires, big: ui.big }); guided = { key, ready: g.ready }; view.scrollTop = old;
+  note.textContent = `${g.steps} steps. ${g.written ? 'Print it, or save it as a PDF from the print window.' : 'This order was worked out automatically and can be wrong, for example close a cover too early. Ask your agent to write the steps before you build.'}`;
+  g.ready.then((ok) => { if (ok) { print.disabled = false; print.textContent = 'Print or save as PDF'; } });
+}
+
 // ---- routing and live updates
-const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: cartPage, code: codePage, export: exportPage };
+const PAGES = { build: buildPage, parts: partsPage, wiring: wiringPage, cart: cartPage, code: codePage, guide: guideTab, export: exportPage };
 function setData(d) {
   const last = S.data && S.data.id === d.id ? S.data : null, hadModel = !!(last && last.model);
   if (!d.model && hadModel) { d.model = last.model; d.cart = last.cart; d.shop = last.shop; d.code = last.code; } // keep the last good model on screen
@@ -521,10 +535,10 @@ function setData(d) {
   agentBar(); alertBar();
   if (!d.model) return;
   if (!hadModel) return draw();
-  if (S.page === 'build') { if (!bench && Bench.has('project:' + d.id)) draw(); else buildParts(); } else if (S.page === 'parts') partsList(); else if (S.page === 'export') exportPage(); else if (S.page === 'code') codePage(); else draw();
+  if (S.page === 'build') { if (!bench && Bench.has('project:' + d.id)) draw(); else buildParts(); } else if (S.page === 'parts') partsList(); else if (S.page === 'export') exportPage(); else if (S.page === 'code') codePage(); else if (S.page === 'guide') guideTab(); else draw();
 }
 function draw() {
-  thumbs.forEach((t) => t.destroy()); thumbs = []; if (bench) { bench.destroy(); bench = null; }
+  if (guided.key) { guided = { key: '', ready: null }; leaveGuide(); } thumbs.forEach((t) => t.destroy()); thumbs = []; if (bench) { bench.destroy(); bench = null; }
   top(); alertBar();
   if (S.page === 'projects') return void projectsPage();
   if (!S.data.model) { view.replaceChildren(h('div', { class: 'page' }, h('p', {}, 'Waiting for a valid model.json.'))); return; }

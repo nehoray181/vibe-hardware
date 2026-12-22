@@ -1,4 +1,5 @@
 // Reads and checks model.json, the file the agent owns. All lengths are millimetres, y is up.
+import { guideErrors, guideMissing } from '../web/guide.js';
 import { simErrors, powerBudget } from '../web/sim.js';
 import { pinNames } from '../web/wires.js';
 import { screwErrors } from '../web/screws.js';
@@ -26,7 +27,7 @@ function loop(p) {
 // Holes must lie inside the shape and apart from each other, or there is no solid left to print.
 function holeErrors(s, where) {
   if (!Array.isArray(s.holes)) return [`${where}: "holes" must be a list`];
-  if (s.shape === 'sphere') return [`${where}: a sphere cannot have "holes"`];
+  if (s.shape === 'sphere' || s.shape === 'tube') return [`${where}: a ${s.shape} cannot have "holes"`];
   const good = (h) => h && (h.outline ? loop(h.outline) : pair(h.at) && (h.radius !== undefined ? num(h.radius) && h.radius > 0 : pair(h.size) && h.size.every((v) => v > 0)) && (h.round === undefined || (num(h.round) && h.round >= 0)));
   const bad = s.holes.findIndex((h) => !good(h)); if (bad >= 0) return [`${where}: holes[${bad}] needs "at": [x, z] with "radius" or "size": [x, z], or an "outline"`];
   if (s.shape === 'plate' ? !loop(s.outline) : s.shape === 'box' ? !vec(s.size) : !num(s.radius)) return []; // reported already
@@ -43,6 +44,7 @@ function shapeErrors(s, where) {
   if (!s || typeof s !== 'object') return [`${where}: must be an object`];
   if (s.shape === 'box') { if (!(vec(s.size) && s.size.every((v) => v > 0))) e.push(`${where}: "size" must be [width, height, depth] above 0`); if (s.round !== undefined && !(num(s.round) && s.round >= 0)) e.push(`${where}: "round" must be 0 or more`); }
   else if (s.shape === 'sphere') pos('radius');
+  else if (s.shape === 'tube') { pos('radius'); if (!(Array.isArray(s.path) && s.path.length > 1 && s.path.length <= 500 && s.path.every(vec) && s.path.every((p, i) => !i || Math.hypot(...p.map((v, k) => v - s.path[i - 1][k])) > .01))) e.push(`${where}: "path" must be a list of 2 to 500 different [x, y, z] points`); }
   else if (s.shape === 'cylinder') {
     pos('height');
     if (s.radius === undefined) { pos('radiusBottom'); pos('radiusTop'); } else pos('radius');
@@ -52,7 +54,7 @@ function shapeErrors(s, where) {
   } else if (s.shape === 'plate') {
     pos('height');
     if (!loop(s.outline)) e.push(`${where}: "outline" must be a list of at least three [x, z] points that do not cross`);
-  } else e.push(`${where}: "shape" must be box, cylinder, sphere or plate`);
+  } else e.push(`${where}: "shape" must be box, cylinder, sphere, plate or tube`);
   if (s.holes !== undefined) e.push(...holeErrors(s, where));
   if (s.at !== undefined && !vec(s.at)) e.push(`${where}: "at" must be [x, y, z]`);
   if (s.rotate !== undefined && !vec(s.rotate)) e.push(`${where}: "rotate" must be [x, y, z] degrees`);
@@ -114,6 +116,7 @@ export function checkModel(m, catalog) {
     });
   }
   if (m.screws !== undefined) errors.push(...screwErrors(m.screws, ids));
+  if (m.guide !== undefined) { const e = guideErrors(m.guide, ids); errors.push(...e); if (!e.length) for (const p of guideMissing(m)) warnings.push(`guide: no step adds ${p.name}`); }
   if (m.simulate !== undefined) errors.push(...simErrors(m.simulate, ids));
   if (m.wiring !== undefined) {
     if (!Array.isArray(m.wiring)) errors.push('"wiring" must be a list');
