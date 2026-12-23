@@ -4,7 +4,7 @@ A local 3D workspace for building physical things with an AI agent.
 
 You say what you want. Your agent models it, picks parts within your budget and plans the wiring. You look at it in 3D, drag parts around and pin notes to exact spots. The agent gets the notes and changes the model while you watch.
 
-![Turning the ball launcher in 3D and opening the exploded view](docs/images/explore.gif)
+![Turning the ball launcher in 3D, spreading its parts with a slider and cutting it open](docs/images/explore.gif)
 
 **Early version.** The 3D workspace, notes, parts, wiring list, simulation, cart, code and export work. PCB layout does not exist yet. The launcher programs compile for the ESP32, but no program or upload has been tried on a real board yet.
 
@@ -48,11 +48,17 @@ Hide the covers and play the simulation. Here one ball rolls down the ramp and t
 
 ### 4. See every screw
 
-Open the exploded view and click a screw. You see how many you need, which key fits and what each one joins.
+Open the exploded view and drag the slider to move the parts further apart or closer together. Each part leaves the way it is put on. Click a screw to see how many you need, which key fits and what each one joins.
 
 ![Exploded view with one kind of screw highlighted and a list of what it joins](docs/images/screws.png)
 
-### 5. Check the parts, cables and cost
+### 5. Look inside
+
+Turn on the cut view and drag the slider to cut through the model. Cut from the front, the side or the top, or straight through whatever you are looking at. "Printed parts only" opens the case and leaves the motors and boards whole. It works together with the exploded view.
+
+![Cutting through the ball launcher with a slider, then from the direction of view](docs/images/cut.gif)
+
+### 6. Check the parts, cables and cost
 
 Your agent compares real stores for your country, with delivery and import tax. (The stores and prices in this picture are made up.)
 
@@ -60,17 +66,17 @@ Your agent compares real stores for your country, with delivery and import tax. 
 |---|---|---|
 | ![Parts catalog with 3D models and estimated prices](docs/images/parts.png) | ![Wiring list with the length of every cable](docs/images/wiring.png) | ![Cart with example stores compared, the budget and a message for a shopping agent](docs/images/cart.png) |
 
-### 6. Put the code on the board
+### 7. Put the code on the board
 
-![Code tab with the launcher program and the upload steps](docs/images/code.png)
+![Code tab with the parts test for the launcher and the upload steps](docs/images/code.png)
 
-### 7. Export and build
+### 8. Export and build
 
 Choose your printer. The app arranges the parts on its bed and gives you the files.
 
 ![Export page with nine prints arranged for a Bambu Lab A1](docs/images/export.png)
 
-### 8. Put it together
+### 9. Put it together
 
 The Guide tab shows the assembly step by step, with the screws each step needs. Print it, or save it as a PDF.
 

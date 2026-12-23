@@ -66,7 +66,7 @@ export function guideSteps(model, shapesOf) {
         const near = base.map((o) => box.get(o)).filter((o) => o.lo.every((v, k) => v < b.hi[k] + 3 && o.hi[k] > b.lo[k] - 3)), o = near.length ? near.reduce((x, y) => bulk(y) > bulk(x) ? y : x) : rest, c = sub(middle(b), middle(o)), gap = c.map((v, k) => (Math.abs(v) - (b.hi[k] - b.lo[k] + o.hi[k] - o.lo[k]) / 2) + (k === 1 && v > 0 ? 4 : 0)), k = gap.indexOf(Math.max(...gap)); d = ZERO.map((_, i) => i === k ? Math.sign(c[k]) || 1 : 0); if (k === 1) d = [0, 1, 0]; }
       const deep = Math.abs(d[0]) * b.size[0] + Math.abs(d[1]) * b.size[1] + Math.abs(d[2]) * b.size[2]; from[id] = mul(d, Math.min(220, 45 + deep * .9));
     }
-    const step = { title: s.title, text: s.text || '', view: s.view || [35, 25], fresh, take, base, screws: go, from, box, wires: !!s.wires };
+    const step = { title: s.title, text: s.text || '', view: s.view || [35, 25], fresh, take, base, screws: go, from, box, wires: !!s.wires, trial: !!s.try, apart: !!s.apart };
     if (!s.try) on.push(...fresh.filter((id) => !on.includes(id))); if (s.apart) fresh.forEach((id) => bench.add(id)); return step;
   });
   return { written, steps, loose: screws.map((_, i) => i).filter((i) => !used.has(i)) };

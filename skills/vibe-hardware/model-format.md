@@ -77,7 +77,7 @@ The Guide tab shows printable assembly sheets: tools, parts, one drawing per ste
 ```
 
 - `add`: the parts that go on in this step. Every part belongs in one step.
-- `from`: how far away in mm the new parts are drawn, `[x, y, z]` or one for each part. The arrow points from there to their place. Leave it out for a sensible guess, or use `[0, 0, 0]` for no arrow.
+- `from`: how far away in mm the new parts are drawn, `[x, y, z]` or one for each part. The arrow points from there to their place. Leave it out for a sensible guess, or use `[0, 0, 0]` for no arrow. The exploded view uses the order of the steps and these directions too, and works out the distances itself.
 - `view`: `[turn, tilt]` in degrees. `[35, 25]` unless set; a turn of 145 to 215 looks at the back.
 - `apart`: parts put together on the table. A later step brings them in with `join`.
 - `take`: parts that come off, for something that must be taken apart first. `show`: draw only these parts besides the new ones. `try`: a fitting test, after which the parts come off again; a part that is only a test piece needs no other step. `wires`: draw all wires.

@@ -13,6 +13,7 @@ import { routeWires, wireList } from '../web/wires.js';
 import { plan, filament, shells, inside } from '../web/print.js';
 import { screwList, screwScene, screwProblems } from '../web/screws.js';
 import { guideSteps, stepDrawing } from '../web/guide.js';
+import { explodeLayout } from '../web/explode.js';
 import { exportFile } from '../src/export.js';
 import { checkPrices, basketOf } from '../src/prices.js';
 import { upload } from '../src/code.js';
@@ -362,4 +363,23 @@ test('the guide puts every part and screw on once, in an order that works', () =
   const m = read('ball-launcher'), bad = (steps) => checkModel({ ...m, guide: { steps } }, catalog);
   assert.match(bad([{ title: 'x', add: ['nothing'] }]).errors.join(), /must list ids/); assert.match(bad([{ title: 'x', add: ['base'] }, { title: 'y', add: ['base'] }]).errors.join(), /added twice/);
   assert.match(bad([{ title: 'x', apart: true, add: ['base'] }]).errors.join(), /no later step/); assert.match(bad([{ title: 'x', join: ['base'] }]).errors.join(), /earlier step/); assert.match(bad([{ title: 'x', add: ['base'] }]).warnings.join(), /no step adds/);
+});
+test('the exploded view separates every part', () => {
+  const shapesOf = (p) => p.shapes || catalog.get(p.catalog).shapes;
+  for (const id of ['ball-launcher', 'camera-rover', 'plant-waterer']) {
+    const m = JSON.parse(fs.readFileSync(path.join(PKG, 'examples', id, 'model.json'))), to = explodeLayout(m, shapesOf), box = m.parts.map((p) => { const b = Bench.measure(shapesOf(p), p); return { id: p.id, lo: b.lo.map((v, k) => v + to[p.id][k]), hi: b.hi.map((v, k) => v + to[p.id][k]) }; });
+    assert.ok(m.parts.every((p) => to[p.id].length === 3 && to[p.id].every(Number.isFinite)), id);
+    box.forEach((a, i) => box.slice(i + 1).forEach((b) => assert.ok(a.lo.some((v, k) => v >= b.hi[k] - 1 || b.lo[k] >= a.hi[k] - 1), `${id}: ${a.id} and ${b.id} still overlap`)));
+  }
+  assert.deepEqual(Object.keys(explodeLayout({ parts: [{ id: 'a', shapes: [{ shape: 'box', size: [9, 9, 9] }] }] }, shapesOf)), ['a']); assert.deepEqual(explodeLayout({ parts: [] }, shapesOf), {});
+});
+test('the cut view can fill every closed shape', () => {
+  const lone = [{ shape: 'box', size: [20, 10, 30] }, { shape: 'box', size: [20, 10, 30], round: 4 }, { shape: 'box', size: [20, 10, 30], holes: [{ at: [0, 0], radius: 3 }] }, { shape: 'cylinder', radius: 9, height: 20, wall: 2, axis: 'x' }, { shape: 'cylinder', radiusBottom: 9, radiusTop: 3, height: 20, rotate: [20, 30, 40] }, { shape: 'sphere', radius: 8 }, { shape: 'plate', height: 3, outline: [[0, 0], [20, 0], [0, 20]] }, { shape: 'tube', path: [[0, 0, 0], [0, 30, 0], [20, 40, 5]], radius: 2 }];
+  for (const s of lone) {
+    const { V, fills } = Bench.mesh([s], {}), at = (i) => [V[i], V[i + 1], V[i + 2]].map((v) => Math.round(v * 1e4) + 0).join(), edges = new Map(); assert.equal(fills.length, 1); assert.ok(fills[0].volume > 0, s.shape); assert.deepEqual(fills[0].runs, [[0, V.length / Bench.STRIDE]]);
+    // each edge is walked once in both directions, so what faces the viewer and what faces away cancel out
+    for (let i = 0; i < V.length; i += Bench.STRIDE * 3) { const p = [0, 1, 2].map((k) => at(i + k * Bench.STRIDE)); if (new Set(p).size < 3) continue; p.forEach((a, k) => { const b = p[(k + 1) % 3], w = a < b ? 1 : -1, key = w > 0 ? a + '|' + b : b + '|' + a; edges.set(key, (edges.get(key) || 0) + w); }); }
+    assert.ok([...edges.values()].every((n) => n === 0), `${s.shape} is not closed`);
+  }
+  assert.equal(Bench.mesh([{ shape: 'cylinder', radius: 5, height: 5, open: true }], {}).fills.length, 0);
 });

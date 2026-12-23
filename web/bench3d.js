@@ -43,7 +43,10 @@ export const Bench = (() => {
   // fine: more facets, for printing
   function copyMesh(m, { dir, place }, V, L, fine) {
     const col = hex(m.color || '#a9b0bb'), fin = FINISH[m.finish] || FINISH.plastic;
-    const tri = (a, b, c, na, nb, nc) => { for (const [p, n] of [[a, na], [b, nb], [c, nc]]) V.push(...place(p), ...norm(dir(n)), ...col, ...fin); };
+    const tri = (a, b, c, na, nb, nc) => { // counterclockwise from outside, which the cut view counts on
+      const q = [[a, na], [b, nb], [c, nc]].map(([p, n]) => [place(p), norm(dir(n))]), [x, y, z] = q; if (dot(cross(sub(y[0], x[0]), sub(z[0], x[0])), add(add(x[1], y[1]), z[1])) < 0) q.reverse();
+      for (const [p, n] of q) V.push(...p, ...n, ...col, ...fin);
+    };
     const quad = (a, b, c, d, na, nb, nc, nd) => { tri(a, b, c, na, nb, nc); tri(a, c, d, na, nc, nd); };
     const line = (a, b) => { if (L) L.push(...place(a), 0, 1, 0, ...col, 0, 0, ...place(b), 0, 1, 0, ...col, 0, 0); };
     const flat = profile(m, fine);
@@ -138,8 +141,15 @@ export const Bench = (() => {
   }
   const smallest = (m) => m.shape === 'plate' ? m.height * 2 : m.shape === 'box' ? Math.min(...m.size) * 2 : m.shape === 'sphere' || m.shape === 'tube' ? 0 : Math.min(2 * (m.radiusBottom ?? m.radius), m.height * 2);
   function buildMesh(shapes, group) {
-    const V = [], L = []; for (const s of shapes) for (const c of copies(s, group)) copyMesh(s, c, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
-    return { V: new Float32Array(V), L: new Float32Array(L) };
+    const V = [], L = [], fills = new Map(); // fills: the closed shapes of each colour, as [first corner, corners], and their volume
+    for (const s of shapes) for (const c of copies(s, group)) {
+      const from = V.length; copyMesh(s, c, V, smallest(s) >= 3 ? L : null); // no outlines on tiny details
+      if (s.open && !s.wall && !(s.holes || []).length) continue;
+      const k = s.color || '#a9b0bb', f = fills.get(k) || { color: hex(k), runs: [], volume: 0 }, last = f.runs[f.runs.length - 1], n = (V.length - from) / STRIDE; fills.set(k, f);
+      if (last && last[0] + last[1] === from / STRIDE) last[1] += n; else f.runs.push([from / STRIDE, n]);
+      for (let i = from; i < V.length; i += STRIDE * 3) { const j = i + STRIDE, l = j + STRIDE; f.volume += (V[i] * (V[j + 1] * V[l + 2] - V[j + 2] * V[l + 1]) + V[i + 1] * (V[j + 2] * V[l] - V[j] * V[l + 2]) + V[i + 2] * (V[j] * V[l + 1] - V[j + 1] * V[l])) / 6; }
+    }
+    return { V: new Float32Array(V), L: new Float32Array(L), fills: [...fills.values()] };
   }
   // Each shape and copy on its own, in mm, with its place as three axes and an origin. For printing.
   function solids(shapes) {
@@ -155,20 +165,23 @@ export const Bench = (() => {
   let gl, glc, main, depth, shadowBuf, shadowMap, dead = false;
   const SH = 2048, LIGHT = norm([-.45, 1, .55]);
   const VS = `#version 300 es
-  in vec3 p,n,c; in vec2 f; uniform mat4 M,T,S; uniform vec3 eye; uniform float bias; out vec3 vn,vc,ve; out vec2 vf; out vec4 vs;
-  void main(){ vec4 w=T*vec4(p,1.); vn=mat3(T)*n; vc=c; vf=f; ve=eye-w.xyz; vs=S*w; gl_Position=M*w; gl_Position.z-=bias*gl_Position.w; }`;
+  in vec3 p,n,c; in vec2 f; uniform mat4 M,T,S; uniform vec3 eye; uniform vec4 cut; uniform float bias; out vec3 vn,vc,ve; out vec2 vf,vp; out vec4 vs; out float vk;
+  void main(){ vec4 w=T*vec4(p,1.); vk=dot(cut,w); vp=p.xz; vn=mat3(T)*n; vc=c; vf=f; ve=eye-w.xyz; vs=S*w; gl_Position=M*w; gl_Position.z-=bias*gl_Position.w; }`;
   const FS = `#version 300 es
   precision highp float; precision highp sampler2DShadow;
-  in vec3 vn,vc,ve; in vec2 vf; in vec4 vs; uniform vec4 tint; uniform int mode; uniform sampler2DShadow map; uniform vec3 sun; out vec4 o;
+  in vec3 vn,vc,ve; in vec2 vf,vp; in vec4 vs; in float vk; uniform vec4 tint; uniform vec3 hatch; uniform int mode; uniform sampler2DShadow map; uniform vec3 sun; out vec4 o;
   float lit(float b){ vec3 q=vs.xyz*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.; float s=0.;
     for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) s+=texture(map,vec3(q.xy+vec2(i,j)*1.3/${SH}.,q.z-b)); return s/25.; }
   vec3 room(vec3 r,float g){ float t=r.y*.5+.5, e=mix(.35,.06,g);
     vec3 k=mix(vec3(.16,.165,.18),vec3(.8,.83,.88),smoothstep(.5-e*1.6,.5+e*2.,t)); // floor to ceiling
     k+=vec3(1.5)*smoothstep(.93-e,.97,dot(r,normalize(vec3(-.5,.75,.6)))); k+=vec3(.5)*smoothstep(.86-e,.95,dot(r,normalize(vec3(.9,.35,.25)))); return k; }
   void main(){
+    if(vk<0.) discard;                                                                       // cut away
     if(mode==1){ float a=tint.a; o=vec4(pow(tint.rgb,vec3(1./2.2))*a,a); return; }         // flat line or grid
     if(mode==2){ float a=(1.-lit(.002))*tint.a; o=vec4(vec3(.07,.09,.13)*a,a); return; }    // shadow on the ground
     if(mode==3){ o=vec4(pow(vc*.18,vec3(1./2.2))*.5,.5); return; }                          // edge of a part
+    if(mode==4){ float x=(vp.x*hatch.y+vp.y*hatch.z)*hatch.x, w=fwidth(x), l=1.-smoothstep(.07,.07+w*1.2,abs(fract(x)-.5)); // the face of the cut, hatched
+      vec3 b=mix(tint.rgb,vec3(1.),.12), h=dot(tint.rgb,vec3(.21,.72,.07))<.05?b+.11:b*.42; o=vec4(pow(mix(b,h,l*.8),vec3(1./2.2)),1.); return; }
     vec3 n=normalize(vn), v=normalize(ve); if(dot(n,v)<0.) n=-n;
     float d=max(dot(n,sun),0.), s=d>0.?lit(.0012+.004*(1.-d)):0., m=vf.x, g=vf.y;
     vec3 base=mix(vc,tint.rgb,tint.a), amb=mix(vec3(.3,.3,.32),vec3(.62,.65,.7),n.y*.5+.5);
@@ -177,9 +190,9 @@ export const Bench = (() => {
     vec3 metal=base*(e*1.15+vec3(.35)*d*s)*(.72+.28*s)+e*fr*.3;
     vec3 k=mix(body,metal,m); k=k/(1.+max(k-.8,0.)*.6); o=vec4(pow(k,vec3(1./2.2)),1.); }`;
   const DVS = `#version 300 es
-  in vec3 p; uniform mat4 T,S; void main(){ gl_Position=S*T*vec4(p,1.); }`;
+  in vec3 p; uniform mat4 T,S; uniform vec4 cut; out float vk; void main(){ vec4 w=T*vec4(p,1.); vk=dot(cut,w); gl_Position=S*w; }`;
   const DFS = `#version 300 es
-  precision mediump float; out vec4 o; void main(){ o=vec4(1.); }`;
+  precision highp float; in float vk; out vec4 o; void main(){ if(vk<0.) discard; o=vec4(1.); }`;
   function program(vs, fs, names) {
     const prog = gl.createProgram();
     for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); gl.attachShader(prog, x); }
@@ -190,9 +203,9 @@ export const Bench = (() => {
   function boot() {
     if (gl || dead) return;
     glc = document.createElement('canvas'); glc.width = 1200; glc.height = 900;
-    gl = glc.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
+    gl = glc.getContext('webgl2', { antialias: true, alpha: true, stencil: true, preserveDrawingBuffer: true });
     if (!gl) { dead = true; return; }
-    main = program(VS, FS, ['M', 'T', 'S', 'eye', 'bias', 'tint', 'mode', 'map', 'sun']); depth = program(DVS, DFS, ['T', 'S']);
+    main = program(VS, FS, ['M', 'T', 'S', 'eye', 'bias', 'tint', 'mode', 'map', 'sun', 'cut', 'hatch']); depth = program(DVS, DFS, ['T', 'S', 'cut']);
     const tex = shadowMap = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SH, SH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -202,11 +215,11 @@ export const Bench = (() => {
   const bufs = new WeakMap();
   const buf = (arr) => { let b = bufs.get(arr); if (!b) { b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW); bufs.set(arr, b); } return b; };
   const drop = (arr) => { const b = arr && bufs.get(arr); if (b) { gl.deleteBuffer(b); bufs.delete(arr); } };
-  function put(arr, kind) {
+  function put(arr, kind, runs) {
     if (!arr.length) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf(arr));
     [[3, 0], [3, 12], [3, 24], [2, 36]].forEach(([n, o], i) => gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE * 4, o));
-    gl.drawArrays(kind, 0, arr.length / STRIDE);
+    if (runs) for (const [from, n] of runs) gl.drawArrays(kind, from, n); else gl.drawArrays(kind, 0, arr.length / STRIDE);
   }
 
   // ---- scenes
@@ -228,6 +241,10 @@ export const Bench = (() => {
   const flat = (pts) => new Float32Array(pts.flatMap((p) => [...p, 0, 1, 0, 0, 0, 0, 0, 0]));
   const GRID = (() => { const L = [], R = 60; for (let i = -R; i <= R; i += 5) L.push([i, 0, -R], [i, 0, R], [-R, 0, i], [R, 0, i]); return flat(L); })();
   const FLOOR = flat([[-400, 0, -400], [400, 0, -400], [400, 0, 400], [-400, 0, -400], [400, 0, 400], [-400, 0, 400]]);
+  // A square in the plane y = 0 and its outline, stretched over the cut.
+  const SHEET = flat([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, -1], [1, 0, 1], [-1, 0, 1]]), RIM = flat([[-1, 0, -1], [1, 0, -1], [1, 0, -1], [1, 0, 1], [1, 0, 1], [-1, 0, 1], [-1, 0, 1], [-1, 0, -1]]);
+  const lay = (u, a, n, w, b, at) => new Float32Array([...mul(u, a), 0, ...n, 0, ...mul(w, b), 0, ...at, 1]);
+  const WHOLE = [0, 0, 0, 1]; // a cut that takes nothing
   const shift = (v) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, v[0], v[1], v[2], 1]);
   function turn(axis, deg, pivot, move) { // rotate about an axis through pivot, then shift
     const [x, y, z] = norm(axis), c = Math.cos(deg * D), s = Math.sin(deg * D), k = 1 - c;
@@ -251,15 +268,25 @@ export const Bench = (() => {
   }
 
   // One view = one 2D canvas; all views share one WebGL context.
-  // o: {model, yaw, pitch, zoom, ground, grid, tool(), offsets(), selected(), hidden(), cables(), onPick, onMove, onDrawn}
+  // o: {model, yaw, pitch, zoom, ground, grid, tool(), offsets(), apart(), selected(), hidden(), cables(), onPick, onMove, onDrawn}
   function view(cv, o) {
     boot();
-    const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, model: o.model, pose: null, line: null };
-    let cam = {};
-    const APART = .8, base = (p) => { const g = built(v.model), u = (o.offsets && o.offsets()[p.id]) || ZERO; if (!v.explode) return u; const e = mul(sub(p.box.mid, g.mid), v.explode); return [u[0] + e[0], u[1] + Math.max(e[1], -p.box.lo[1]), u[2] + e[2]]; };
-    const pulled = (p) => p.host ? add(base(p.host), mul(p.out, v.explode / APART)) : base(p);
-    // in the exploded view everything rises until the screws under the bottom part clear the floor
-    const off = (p) => { const q = pulled(p); if (!v.explode) return q; const g = built(v.model); return add(q, [0, Math.max(0, ...g.parts.filter((s) => s.host && !lost(s)).map((s) => g.floor - s.box.lo[1] - pulled(s)[1])), 0]); };
+    // explode: 0 is together, 1 is every part where apart() puts it: {id: [x, y, z]} in mm
+    // cut: {n, t, whole(id), rim}. n points to the side that is taken away, null means towards the viewer; t is how deep, from 0 to 1
+    const v = { yaw: o.yaw ?? 38, pitch: o.pitch ?? 24, zoom: o.zoom ?? 1, explode: 0, cut: null, depth: 0, model: o.model, pose: null, line: null };
+    let cam = {}, spots = new Map(), knife = null;
+    const own = (p) => (o.offsets && o.offsets()[(p.host || p).id]) || ZERO;
+    // Where everything is now: spots holds how far the exploded view moves each part. Everything rises until the lowest part clears the floor.
+    function place() {
+      const g = built(v.model), k = v.explode; spots = new Map(); if (!k) return { mid: g.mid, rad: g.rad };
+      let low = g.floor; const to = o.apart ? o.apart() : {}, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (const p of g.parts) { const e = mul(p.host ? add(cm(to[p.host.id]), p.out) : cm(to[p.id]), k); spots.set(p, e); if (!lost(p)) low = Math.min(low, p.box.lo[1] + e[1]); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.box.lo[i] + e[i]); hi[i] = Math.max(hi[i], p.box.hi[i] + e[i]); } }
+      const up = g.floor - low; for (const e of spots.values()) e[1] += up;
+      const c = mul(add(lo, hi), .5), t = Math.min(1, k * 2); let r = 0; // the far corners of an open model are often empty, so measure to the parts themselves
+      for (const p of g.parts) r = Math.max(r, Math.hypot(...[0, 1, 2].map((i) => Math.abs(p.box.mid[i] + spots.get(p)[i] - (i === 1 ? up : 0) - c[i]) + (p.box.hi[i] - p.box.lo[i]) / 2)));
+      return { mid: add(c, [0, up, 0]), rad: Math.hypot(...sub(hi, lo)) / 2 * (1 - t) + r * t };
+    }
+    const far = (p) => spots.get(p) || ZERO, off = (p) => add(own(p), far(p));
     const lost = (p) => { const h = o.hidden && o.hidden(); return !!h && (h.has(p.id) || h.has(p.kind) || h.has(p.follows)); };
     // pose: {partId: {angle, axis, pivot, slide}} with axis and pivot in the part's own frame, mm and degrees
     const mats = (p) => {
@@ -268,16 +295,27 @@ export const Bench = (() => {
       const t = turn(rot(a.axis, q.rotate), a.angle, add(q.at, rot(cm(a.pivot), q.rotate)), s); if (p.host) return q.moving ? [shift(s), t] : [t, t]; return [p.moving ? shift(s) : t, t];
     };
     function setup() {
-      const W = cv.clientWidth || 200, H = cv.clientHeight || 150, g = built(v.model), a = W / H, f = Math.tan(14 * D);
-      const dist = g.rad * (1 + v.explode * .55) / Math.sin(14 * D) / Math.min(1, a * .95) / v.zoom * (o.fit ?? .95);
+      const W = cv.clientWidth || 200, H = cv.clientHeight || 150, g = place(), a = W / H, f = Math.tan(14 * D);
+      const dist = g.rad / Math.sin(14 * D) / Math.min(1, a * .95) / v.zoom * (o.fit ?? .95);
       const cy = Math.cos(v.yaw * D), sy = Math.sin(v.yaw * D), cp = Math.cos(v.pitch * D), sp = Math.sin(v.pitch * D);
       const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy], up = cross(back, right), eye = add(g.mid, mul(back, dist));
       const n = dist * .05, fr = dist * 8, X = 1 / (f * a), Y = 1 / f, A = (fr + n) / (n - fr), B = 2 * fr * n / (n - fr), tx = -dot(right, eye), ty = -dot(up, eye), tz = -dot(back, eye);
       cam = { W, H, a, f, dist, back, right, up, eye };
       cam.M = new Float32Array([right[0] * X, up[0] * Y, back[0] * A, -back[0], right[1] * X, up[1] * Y, back[1] * A, -back[1], right[2] * X, up[2] * Y, back[2] * A, -back[2], tx * X, ty * Y, tz * A + B, -tz]);
-      const e = g.rad * (1.25 + v.explode), lr = norm(cross([0, 0, 1], LIGHT)), lu = cross(LIGHT, lr), k = 1 / e, z = 1 / (e * 2.5), c = g.mid; // light camera
+      const e = g.rad * 1.25, lr = norm(cross([0, 0, 1], LIGHT)), lu = cross(LIGHT, lr), k = 1 / e, z = 1 / (e * 2.5), c = g.mid; // light camera
       cam.S = new Float32Array([lr[0] * k, lu[0] * k, -LIGHT[0] * z, 0, lr[1] * k, lu[1] * k, -LIGHT[1] * z, 0, lr[2] * k, lu[2] * k, -LIGHT[2] * z, 0, -dot(lr, c) * k, -dot(lu, c) * k, dot(LIGHT, c) * z, 1]);
+      cam.rad = g.rad; knife = v.cut && slice();
     }
+    function slice() {
+      // the cut runs through the model as it stands together, so in the exploded view every part keeps its own piece of it
+      const n = v.cut.n ? norm(v.cut.n) : cam.back, u = norm(cross(Math.abs(n[1]) > .9 ? [0, 0, 1] : [0, 1, 0], n)), q = cross(n, u), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (const p of built(v.model).parts) if (!p.host && !lost(p)) { const m = add(p.box.mid, own(p)), h = mul(sub(p.box.hi, p.box.lo), .5); [n, u, q].forEach((x, i) => { const c = dot(x, m), r = Math.abs(x[0]) * h[0] + Math.abs(x[1]) * h[1] + Math.abs(x[2]) * h[2]; lo[i] = Math.min(lo[i], c - r); hi[i] = Math.max(hi[i], c + r); }); }
+      if (lo[0] > hi[0]) return null;
+      const d = hi[0] + .01 - v.cut.t * (hi[0] - lo[0] + .02); v.depth = Math.max(0, hi[0] - d) * 10;
+      return { n, u, q, d, size: [hi[1] - lo[1], hi[2] - lo[2]].map((x) => x / 2 + cam.rad * .04), at: add(mul(n, d), add(mul(u, (lo[1] + hi[1]) / 2), mul(q, (lo[2] + hi[2]) / 2))) };
+    }
+    // What stays of a part, as a plane: the side where a*x + b*y + c*z + d is above zero.
+    const kept = (p) => !knife || (v.cut.whole && v.cut.whole(p.host ? null : p.id)) ? WHOLE : [...mul(knife.n, -1), knife.d + dot(knife.n, far(p))];
     v.project = (p) => { const d = sub(p, cam.eye), z = -dot(d, cam.back); return [cam.W / 2 * (1 + dot(d, cam.right) / (z * cam.f * cam.a)), cam.H / 2 * (1 - dot(d, cam.up) / (z * cam.f))]; };
     v.partPoint = (id, p) => { const q = built(v.model).parts.find((k) => k.id === id), a = v.pose && v.pose[id]; return add(add(p || q.box.mid, off(q)), a ? cm(a.slide) : ZERO); };
     v.pick = (x, y) => {
@@ -288,13 +326,15 @@ export const Bench = (() => {
         const e = sub(cam.eye, off(q)); // skip parts whose bounding box the ray misses
         let t0 = 0, t1 = 1e9; for (let k = 0; k < 3; k++) { const i = 1 / (d[k] || 1e-9), a = (q.box.lo[k] - e[k]) * i, b = (q.box.hi[k] - e[k]) * i; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
         if (t0 > t1) continue;
+        const cut = kept(q), c0 = dot(cut, cam.eye) + cut[3], c1 = dot(cut, d), tc = c0 < 0 && c1 > 0 ? -c0 / c1 : 0; let deep = 0; // tc: where the ray meets the cut, deep: how many solids it is in there
         for (const m of [q.fixed, q.moving]) for (let i = 0, V = m ? m.V : []; i < V.length; i += STRIDE * 3) {
           const j = i + STRIDE, l = j + STRIDE, a = [V[i], V[i + 1], V[i + 2]], e1 = sub([V[j], V[j + 1], V[j + 2]], a), e2 = sub([V[l], V[l + 1], V[l + 2]], a);
           const h = cross(d, e2), k = dot(e1, h); if (Math.abs(k) < 1e-12) continue;
           const s = sub(e, a), u = dot(s, h) / k; if (u < 0 || u > 1) continue;
           const w = cross(s, e1), t2 = dot(d, w) / k; if (t2 < 0 || u + t2 > 1) continue;
-          const t = dot(e2, w) / k; if (t > 0 && (!best || t < best.t)) best = { t, id: q.kind || q.id, on: q.follows, p: add(e, mul(d, t)) };
+          const t = dot(e2, w) / k; if (tc && t > tc) deep += k < 0 ? 1 : -1; if (t > 0 && c0 + c1 * t >= 0 && (!best || t < best.t)) best = { t, id: q.kind || q.id, on: q.follows, p: add(e, mul(d, t)) };
         }
+        if (deep > 0 && (!best || tc <= best.t)) best = { t: tc, id: q.kind || q.id, on: q.follows, p: add(e, mul(d, tc)) };
       }
       return best;
     };
@@ -309,10 +349,34 @@ export const Bench = (() => {
     const cables = () => {
       const list = o.cables ? o.cables() : null; if (list === wires.of && v.explode === wires.explode) return wires.list;
       wires.list.forEach(drop);
-      const apart = (id, p) => { const q = built(v.model).parts.find((k) => k.id === id), u = (o.offsets && o.offsets()[id]) || ZERO; return add(cm(p), sub(off(q), u)); };
-      wires = { of: list, explode: v.explode, list: (list || []).map((w) => tube(v.explode ? sag(apart(w.from, w.points[0]), apart(w.to, w.points[w.points.length - 1])) : w.points.map(cm), w.color, w.radius / 10)) };
+      const parts = built(v.model).parts, ease = Math.min(1, v.explode * 2.5), mix = ease * ease * (3 - 2 * ease); // the routed cable turns into a loose one as its ends move apart
+      const loose = (w) => {
+        const p = w.points.map(cm); if (!v.explode) return p;
+        const [a, b] = [w.from, w.to].map((id) => far(parts.find((k) => k.id === id))), len = p.map(() => 0); for (let i = 1; i < p.length; i++) len[i] = len[i - 1] + Math.hypot(...sub(p[i], p[i - 1]));
+        const soft = sag(add(p[0], a), add(p[p.length - 1], b)), all = len[len.length - 1] || 1; if (mix === 1) return soft;
+        return p.map((q, i) => { const t = len[i] / all, x = t * (soft.length - 1), j = Math.min(soft.length - 2, Math.floor(x)); return add(mul(add(q, add(mul(a, 1 - t), mul(b, t))), 1 - mix), mul(add(mul(soft[j], j + 1 - x), mul(soft[j + 1], x - j)), mix)); });
+      };
+      wires = { of: list, explode: v.explode, list: (list || []).map((w) => tube(loose(w), w.color, w.radius / 10)) };
       return wires.list;
     };
+    // Closes the solids that the cut opened. Per part and colour: count into how many solids each pixel looks, and paint the cut where it is not zero.
+    function caps(draws, pass) {
+      const U = main, list = [], { n, u, q, d } = knife, px = 2 * cam.dist * cam.f / cam.H, lines = 1 / 2 ** Math.round(Math.log2(px * 8)), blue = hex('#2f6fed'), R = cam.rad * 4;
+      draws.forEach(([m, T, on, , cut, p]) => {
+        if (cut === WHOLE || !m.fills || !p) return; const w = p.box, h = mul(sub(w.hi, w.lo), .5), e = dot(n, add(w.mid, own(p))) - d; if (!v.pose && Math.abs(e) > Math.abs(n[0]) * h[0] + Math.abs(n[1]) * h[1] + Math.abs(n[2]) * h[2]) return;
+        const i = built(v.model).parts.indexOf(p); for (const f of m.fills) list.push({ m, T, cut, f, at: far(p), way: i % 2 ? 1 : -1, wide: i % 4 > 1 ? .72 : 1, color: on ? add(mul(f.color, .3), mul(blue, .7)) : f.color });
+      });
+      list.sort((a, b) => b.f.volume - a.f.volume); gl.enable(gl.STENCIL_TEST); gl.depthFunc(gl.LEQUAL); // small things inside big ones come last
+      for (const c of list) {
+        gl.colorMask(false, false, false, false); gl.depthMask(false); gl.disable(gl.DEPTH_TEST); gl.stencilFunc(gl.ALWAYS, 0, 255); gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.KEEP, gl.DECR_WRAP); gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.INCR_WRAP);
+        gl.uniform4f(U.cut, ...c.cut); gl.uniformMatrix4fv(U.T, false, c.T); pass(1, [0, 0, 0, 1]); put(c.m.V, gl.TRIANGLES, c.f.runs);
+        gl.colorMask(true, true, true, true); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.stencilFunc(gl.NOTEQUAL, 0, 255); gl.stencilOp(gl.ZERO, gl.ZERO, gl.ZERO);
+        gl.uniform4f(U.cut, ...WHOLE); gl.uniformMatrix4fv(U.T, false, lay(u, R, n, q, R, add(knife.at, c.at))); gl.uniform3f(U.hatch, lines * R * c.wide * .707, 1, c.way); pass(4, [...c.color, 1]); put(SHEET, gl.TRIANGLES);
+      }
+      gl.disable(gl.STENCIL_TEST); gl.depthFunc(gl.LESS);
+    }
+    // The direction towards the viewer, for a cut that has to stay where it is.
+    v.facing = () => cam.back.slice();
     v.draw = () => {
       if (!cv.isConnected || !built(v.model)) return;
       setup();
@@ -322,24 +386,28 @@ export const Bench = (() => {
       if (dead) { g2.font = 16 * dpr + 'px sans-serif'; g2.fillText('3D needs WebGL 2 in this browser', 20 * dpr, 40 * dpr); return; }
       if (glc.width < w || glc.height < h) { glc.width = Math.max(glc.width, w); glc.height = Math.max(glc.height, h); }
       const g = built(v.model), sel = o.selected && o.selected(), still = shift(ZERO), draws = [];
-      for (const p of g.parts) { if (lost(p)) continue; const [a, b] = mats(p); draws.push([p.fixed, a, !!sel && (p.id === sel || p.kind === sel), !!sel && p.kind === sel]); if (p.moving) draws.push([p.moving, b, p.id === sel]); }
-      for (const V of cables()) draws.push([{ V }, still, false]);
+      for (const p of g.parts) { if (lost(p)) continue; const [a, b] = mats(p); const cut = kept(p); draws.push([p.fixed, a, !!sel && (p.id === sel || p.kind === sel), !!sel && p.kind === sel, cut, p]); if (p.moving) draws.push([p.moving, b, p.id === sel, false, cut, p]); }
+      const cord = knife && !v.explode && !v.cut.whole ? [...mul(knife.n, -1), knife.d] : WHOLE; const ends = knife && v.explode ? o.cables && o.cables() : null; // a loose cable goes when one of its ends is cut away
+      cables().forEach((V, i) => { const w = ends && ends[i], q = w && w.points; if (!w || [[w.from, q[0]], [w.to, q[q.length - 1]]].every(([id, x]) => { const c = kept(g.parts.find((p) => p.id === id)); return dot(c, add(cm(x), far(g.parts.find((p) => p.id === id)))) + c[3] >= 0; })) draws.push([{ V }, still, false, false, cord]); });
       // what the light sees
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuf); gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(depth.prog); gl.uniformMatrix4fv(depth.S, false, cam.S);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-      for (const [m, T] of draws) { gl.uniformMatrix4fv(depth.T, false, T); put(m.V, gl.TRIANGLES); }
+      for (const [m, T, , , cut] of draws) { gl.uniform4f(depth.cut, ...cut); gl.uniformMatrix4fv(depth.T, false, T); put(m.V, gl.TRIANGLES); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       // what the camera sees
-      const U = main; gl.useProgram(U.prog); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(U.M, false, cam.M); gl.uniformMatrix4fv(U.S, false, cam.S); gl.uniform3f(U.eye, ...cam.eye); gl.uniform3f(U.sun, ...LIGHT); gl.uniform1i(U.map, 0);
+      const U = main; gl.useProgram(U.prog); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      gl.uniformMatrix4fv(U.M, false, cam.M); gl.uniformMatrix4fv(U.S, false, cam.S); gl.uniform3f(U.eye, ...cam.eye); gl.uniform3f(U.sun, ...LIGHT); gl.uniform1i(U.map, 0); gl.uniform4f(U.cut, ...WHOLE);
       const pass = (mode, tint, bias = 0) => { gl.uniform1i(U.mode, mode); gl.uniform4f(U.tint, ...tint); gl.uniform1f(U.bias, bias); };
       gl.uniformMatrix4fv(U.T, false, shift([0, g.floor, 0])); gl.enable(gl.BLEND); gl.depthMask(false);
       if (o.grid) { pass(1, [...hex(o.grid), 1]); put(GRID, gl.LINES); }
       if (v.pitch > 0) { pass(2, [0, 0, 0, .34]); put(FLOOR, gl.TRIANGLES); }
       gl.disable(gl.BLEND); gl.depthMask(true);
-      for (const [m, T, on] of draws) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), on ? .7 : 0]); put(m.V, gl.TRIANGLES); }
+      for (const [m, T, on, , cut] of draws) { gl.uniform4f(U.cut, ...cut); gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), on ? .7 : 0]); put(m.V, gl.TRIANGLES); }
+      if (knife) caps(draws, pass);
       gl.enable(gl.BLEND); gl.depthMask(false);
-      for (const [m, T] of draws) if (m.L) { gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0002); put(m.L, gl.LINES); }
+      for (const [m, T, , , cut] of draws) if (m.L) { gl.uniform4f(U.cut, ...cut); gl.uniformMatrix4fv(U.T, false, T); pass(3, [0, 0, 0, 0], .0002); put(m.L, gl.LINES); }
+      gl.uniform4f(U.cut, ...WHOLE);
+      if (knife && v.cut.rim && !v.explode) { gl.uniformMatrix4fv(U.T, false, lay(knife.u, knife.size[0], knife.n, knife.q, knife.size[1], knife.at)); pass(1, [...hex('#1f5fe0'), .55]); put(RIM, gl.LINES); }
       if (draws.some((x) => x[3])) { // chosen screws show through everything
         gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
         for (const [m, T, , through] of draws) if (through) { gl.uniformMatrix4fv(U.T, false, T); pass(0, [...hex('#2f6fed'), .7]); put(m.V, gl.TRIANGLES); }

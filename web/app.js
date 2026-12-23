@@ -2,6 +2,7 @@ import { Bench } from '/bench3d.js';
 import { results, pose, launchAt, duration, flightPoint, powerBudget } from '/sim.js';
 import { routeWires, wireList } from '/wires.js';
 import { screwScene, screwList, screwText } from '/screws.js';
+import { explodeLayout } from '/explode.js';
 import { plan, filament } from '/print.js';
 import { guidePage, leaveGuide } from '/guide.js';
 import { menuBar } from '/menu.js';
@@ -27,7 +28,7 @@ const ZERO = [0, 0, 0];
 const WIRE = (w) => w.kind === 'ground' ? '#1c1f24' : w.kind === 'signal' ? '#1f5fe0' : (w.volts || 0) > 6 ? '#c9331a' : '#b86400';
 
 const S = { projects: [], catalog: [], cat: new Map(), agent: { listening: false }, printers: [], printer: null, shop: { country: '', currency: '' }, countries: [], computer: { ports: null, arduino: false, ssh: false, host: '' }, data: null, page: '', id: null, offline: false };
-const ui = { tool: 'turn', sel: null, point: null, exploded: false, cables: true, screws: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null, host: null, big: false };
+const ui = { tool: 'turn', sel: null, point: null, exploded: false, spread: 60, cut: { on: false, way: 'My view', other: false, held: null, deep: 50, printed: false }, cables: true, screws: true, undo: [], redo: [], live: null, cost: { lo: 0, hi: 100 }, type: 'All', q: '', buyer: 'Duet', copied: false, error: '', sim: null, hidden: new Set(), open: new Set(), full: false, prog: null, file: null, host: null, big: false };
 
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -102,7 +103,7 @@ function buildPage() {
   const canvas = h('canvas', { id: 'stage', role: 'img', 'aria-label': `3D model of ${m.title}. Drag to orbit, scroll to zoom, click a part to select it.` });
   view.replaceChildren(h('div', { class: 'build' + (ui.full ? ' full' : ''), id: 'build' },
     h('aside', { class: 'tree', 'aria-label': 'Parts' }, h('label', { for: 'project' }, 'Project'), h('select', { id: 'project', onchange: (e) => { location.hash = '#/build/' + e.target.value; } }), h('div', { id: 'tree' })),
-    h('section', { class: 'stage', id: 'stagebox', 'aria-label': '3D model' }, canvas, h('div', { id: 'pins' }), h('div', { class: 'bars', id: 'bars' }), h('div', { class: 'status' }, h('span', { id: 'hint' }), h('span', { id: 'facts' }))),
+    h('section', { class: 'stage', id: 'stagebox', 'aria-label': '3D model' }, canvas, h('div', { id: 'pins' }), h('div', { class: 'bars', id: 'bars' }), h('div', { class: 'dock', id: 'dock', hidden: true }), h('div', { class: 'status' }, h('span', { id: 'hint' }), h('span', { id: 'facts' }))),
     h('aside', { class: 'side', 'aria-label': 'Properties and notes' }, h('section', { class: 'sim', id: 'simbox', 'aria-label': 'Simulation', hidden: true }), h('section', { class: 'props', id: 'props' }),
       h('section', { class: 'notes' }, h('h2', {}, 'Notes for the agent'), h('div', { id: 'notes' }),
         h('form', { class: 'new', onsubmit: addNote }, h('label', { for: 'text', id: 'notelabel' }), h('textarea', { id: 'text', rows: 3, maxlength: 4000, placeholder: 'Describe the change', onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addNote(e); } }),
@@ -124,8 +125,10 @@ function buildPage() {
       if (!done) { const p = $('props'); p.querySelectorAll('input').forEach((x, i) => { x.value = Math.round(v[i] * 10); }); return; }
       setMove(id, v.map((n) => Math.round(n * 10))).then(() => { ui.live = null; buildParts(); });
     },
-    onDrawn: placePins,
+    apart: () => layout(S.id, S.data.model), onDrawn: (b) => { placePins(b); if ($('deepout')) $('deepout').textContent = Math.round(b.depth) + ' mm'; },
   });
+  bench.explode = opening(); setCut();
+  const id = S.id, m0 = S.data.model; (window.requestIdleCallback || setTimeout)(() => { if (S.id === id && S.data && S.data.model === m0 && m0.parts.length) layout(id, m0); }); // so the first opening does not stutter
   buildParts(); if (ui.sim) openSim();
 }
 async function setMove(part, by, undoing) {
@@ -159,7 +162,7 @@ function buildParts() {
   const btn = (id, name, on, fn, off) => h('button', { id, 'aria-pressed': on === null ? null : String(on), disabled: off, onclick: fn }, name);
   $('bars').replaceChildren(
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Tool' }, [['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, n]) => btn('tool-' + k, n, ui.tool === k, () => useTool(k)))),
-    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => flip('exploded')), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => flip('cables')) : null, screws.length ? btn('screws', 'Screws', ui.screws, () => flip('screws')) : null,
+    h('div', { class: 'bar', role: 'group', 'aria-label': 'Actions' }, btn('explode', 'Exploded view', ui.exploded, () => flip('exploded'), !bench), btn('cut', 'Cut view', ui.cut.on, flipCut, !bench), (m.wiring || []).length ? btn('cables', 'Cables', ui.cables, () => flip('cables')) : null, screws.length ? btn('screws', 'Screws', ui.screws, () => flip('screws')) : null,
       btn('undo', 'Undo move', null, undo, !ui.undo.length), m.simulate && bench ? btn('sim', m.simulate.label || 'Simulate', !!ui.sim, () => { if (ui.sim) closeSim(); else openSim(); }) : null),
     h('div', { class: 'bar', role: 'group', 'aria-label': 'Camera' }, CAMS.map((c) => btn('cam-' + c[0], c[0], null, () => look(c), !bench)), bench ? btn('full', ui.full ? 'Close full view' : 'Full view', ui.full, () => full(!ui.full)) : null, ui.full && bench ? btn('photo', 'Save picture', null, photo) : null));
   $('stagebox').className = 'stage ' + ui.tool;
@@ -181,7 +184,42 @@ function buildParts() {
   const nn = notes.filter((n) => n.status === 'draft').length, nm = Object.values(w.moves).filter((x) => x.status === 'draft').length, say = [nn && `${nn} ${nn === 1 ? 'note' : 'notes'}`, nm && `${nm} ${nm === 1 ? 'move' : 'moves'}`].filter(Boolean).join(', ');
   $('send').textContent = say ? 'Send ' + say : 'Nothing to send'; $('send').disabled = !say;
   if (focus && document.activeElement.id !== focus && $(focus)) $(focus).focus({ preventScroll: true });
-  if (bench) { bench.explode = ui.exploded ? .8 : 0; bench.draw(); }
+  if (bench) { dock(); setCut(); openUp(); }
+}
+// Where the parts go in the exploded view. Worked out once per model, when it is first opened.
+const layouts = new Map();
+function layout(id, m) {
+  const key = JSON.stringify([m.parts, m.screws, m.guide]), old = layouts.get(id); if (old && old.key === key) return old.to;
+  const to = explodeLayout(m, shapesOf); layouts.set(id, { key, to }); return to;
+}
+const FULLY = 1.6, opening = () => ui.exploded ? ui.spread / 100 * FULLY : 0; // at 100% there is plenty of room between the parts
+let glide = null;
+function openUp(now) {
+  const goal = opening(), b = bench; if (glide && glide.goal === goal && glide.b === b && !now) { b.draw(); return; }
+  if (now || Math.abs(b.explode - goal) < .001 || matchMedia('(prefers-reduced-motion: reduce)').matches) { glide = null; b.explode = goal; b.draw(); return; }
+  const t = glide = { goal, b }, from = b.explode, start = performance.now();
+  const step = (at) => { if (glide !== t || bench !== b) return; const k = Math.min(1, Math.max(0, (at - start) / 500)), e = k * k * (3 - 2 * k); b.explode = from + (goal - from) * e; if (k === 1) glide = null; b.draw(); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
+// The cut goes across one of the camera directions, or always straight through what you look at.
+const CUTS = [['My view', null], ['Front', [1, 0, 0]], ['Side', [0, 0, 1]], ['Top', [0, 1, 0]]];
+const cutWay = () => { const c = ui.cut, n = c.way === 'My view' ? c.held : CUTS.find((x) => x[0] === c.way)[1]; return n && c.other ? n.map((v) => -v) : n; };
+function setCut() {
+  const c = ui.cut; bench.cut = c.on ? { n: cutWay(), t: c.deep / 100, rim: !ui.full, whole: c.printed ? (id) => !id || partOf(id).source !== 'printed' : null } : null;
+}
+function flipCut() { ui.cut.on = !ui.cut.on; buildParts(); }
+// Starts from the side that faces you, so the cut always opens towards you.
+function cutAcross(way) { const c = ui.cut, n = CUTS.find((x) => x[0] === way)[1], to = bench.facing(); Object.assign(c, { way, held: null, other: !!n && n.reduce((s, v, i) => s + v * to[i], 0) < -.01 }); buildParts(); }
+// The sliders under the model. They stay the same elements while they are dragged.
+function dock() {
+  const c = ui.cut, box = $('dock'), key = JSON.stringify([ui.exploded, c.on, c.way, !!c.held, c.other, c.printed]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = !ui.exploded && !c.on;
+  const focus = document.activeElement && document.activeElement.id, small = (id, name, on, fn) => h('button', { id, type: 'button', 'aria-pressed': on === null ? null : String(on), onclick: fn }, name);
+  box.replaceChildren(...[
+    c.on ? h('div', { class: 'bar slide', role: 'group', 'aria-label': 'Cut view' }, CUTS.map(([way]) => small('cut-' + way, way, c.way === way, () => cutAcross(way))),
+      h('span', { class: 'dial' }, h('label', { for: 'deep' }, 'Depth'), h('input', { id: 'deep', type: 'range', min: 0, max: 100, step: .25, value: c.deep, oninput: (e) => { c.deep = +e.target.value; setCut(); bench.draw(); } }), h('output', { id: 'deepout', for: 'deep' })),
+      c.way === 'My view' ? small('hold', 'Hold', !!c.held, () => { c.held = c.held ? null : bench.facing(); buildParts(); }) : small('other', 'Other side', c.other, () => { c.other = !c.other; c.deep = 100 - c.deep; buildParts(); }),
+      small('printed', 'Printed parts only', c.printed, () => { c.printed = !c.printed; buildParts(); })) : null,
+    ui.exploded ? h('div', { class: 'bar slide', role: 'group', 'aria-label': 'Exploded view' }, h('span', { class: 'dial' }, h('label', { for: 'spread' }, 'Spread'), h('input', { id: 'spread', type: 'range', min: 0, max: 100, step: .5, value: ui.spread, oninput: (e) => { ui.spread = +e.target.value; $('spreadout').textContent = Math.round(ui.spread) + '%'; openUp(true); } }), h('output', { id: 'spreadout', for: 'spread' }, Math.round(ui.spread) + '%'))) : null].filter(Boolean));
+  if (focus && $(focus)) $(focus).focus({ preventScroll: true });
 }
 // Only the product, turning slowly until it is touched.
 function full(on) {
@@ -191,8 +229,8 @@ function full(on) {
 }
 function download(blob, name) { const url = URL.createObjectURL(blob); h('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); }
 function photo() {
-  bench.draw(); const a = $('stage'), c = h('canvas'); c.width = a.width; c.height = a.height; const g = c.getContext('2d'); g.fillStyle = '#eceef1'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0);
-  c.toBlob((x) => download(x, S.id + '.png'));
+  if (bench.cut) bench.cut.rim = false; bench.draw(); const a = $('stage'), c = h('canvas'); c.width = a.width; c.height = a.height; const g = c.getContext('2d'); g.fillStyle = '#eceef1'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0);
+  setCut(); bench.draw(); c.toBlob((x) => download(x, S.id + '.png'));
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.full && S.page === 'build') full(false); });
 function wiresOf(id) {
@@ -315,7 +353,7 @@ const MENUS = [
     { name: `Put ${name} back`, off: !id || !moves()[id], run: () => setMove(id, [0, 0, 0]) }, { name: id && ui.hidden.has(id) ? `Show ${name}` : `Hide ${name}`, off: !id, run: () => hide(id) },
     { name: 'Show all parts', off: !onBuild() || !ui.hidden.size, run: () => { ui.hidden.clear(); buildParts(); } }, { name: 'Clear selection', off: !id, run: () => select(null) }]; } },
   { name: 'View', items: () => { const off = !in3d(), m = off ? {} : S.data.model; return [
-    { name: 'Exploded view', on: ui.exploded, off, run: () => flip('exploded') }, { name: 'Cables', on: ui.cables, off: off || !(m.wiring || []).length, run: () => flip('cables') }, { name: 'Screws', on: ui.screws, off: off || !(m.screws || []).length, run: () => flip('screws') },
+    { name: 'Exploded view', on: ui.exploded, off, run: () => flip('exploded') }, { name: 'Cut view', on: ui.cut.on, off, run: flipCut }, { name: 'Cables', on: ui.cables, off: off || !(m.wiring || []).length, run: () => flip('cables') }, { name: 'Screws', on: ui.screws, off: off || !(m.screws || []).length, run: () => flip('screws') },
     { name: 'Simulation', on: !!ui.sim, off: !m.simulate, run: () => ui.sim ? closeSim() : openSim() }, null,
     ...CAMS.map((c) => ({ name: c[0], off, run: () => look(c) })), null, { name: 'Full view', on: ui.full, off, run: () => full(!ui.full) }]; } },
   { name: 'Tools', items: () => [...[['turn', 'Orbit'], ['move', 'Move'], ['note', 'Note']].map(([k, name]) => ({ name, on: ui.tool === k, off: !in3d(), run: () => useTool(k) })), null,
